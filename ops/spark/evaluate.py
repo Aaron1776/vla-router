@@ -20,6 +20,9 @@ Methods (`--method`):
 - `decider`: routed under the decider's own profile with the live time limit, deciding from `observe()`
   (`live.py`): `--decider-dir <vlar_train fold dir>` or `--decider dummy:<decider name>` (random weights).
 
+Transport (`transport.py`): X-VLA requests go without keep-alive (`Connection: close`); an episode that fails with a
+transport error is redone from scratch after a health check, up to 2 times (`transport_retries` in its result line).
+
     python evaluate.py plan --method M --out DIR [--tag T] [--tasks 0-9] [--inits 0-49] [method options]
     python evaluate.py run --jobs DIR/<phase>-jobs.jsonl --shard I/N --out DIR [--pi05-port 8779] [--limit K]
 """
@@ -184,14 +187,23 @@ def cmd_run(a):
     from vlar_ops.plan import Job
     from vlar_ops.vm_worker import ProductionEpisodes, check_servers
 
+    import shutil
+    import transport
+
     cfg = load_config()
     srv = cfg["servers"]
     xc = XVLAClient(srv["xvla"]["host"], int(srv["xvla"]["port"]))
+    transport.no_keepalive(xc._session)          # one connection per X-VLA request (transport.py); π0.5 untouched
     pc = PI05Client(srv["pi05"]["host"], int(a.pi05_port))
-    infos = check_servers(cfg, {"xvla": xc, "pi05": pc})
-    gate = infos["pi05"].get("gate") or {}
-    if gate.get("mode") != "gate" or gate.get("max_in_flight") != 1:
-        raise SystemExit(f"π0.5 is not behind the gate (port {a.pi05_port}: {gate or 'no gate block in /info'})")
+
+    def servers_ok():
+        infos = check_servers(cfg, {"xvla": xc, "pi05": pc})
+        gate = infos["pi05"].get("gate") or {}
+        if gate.get("mode") != "gate" or gate.get("max_in_flight") != 1:
+            raise SystemExit(f"π0.5 is not behind the gate (port {a.pi05_port}: {gate or 'no gate block in /info'})")
+        return infos, gate
+
+    infos, gate = servers_ok()
     header = provenance.record_header(cfg)
     i, n = map(int, a.shard.split("/"))
     jobs = [json.loads(line) for line in open(a.jobs)][i::n][:a.limit]
@@ -211,20 +223,27 @@ def cmd_run(a):
         job = Job(**x["job"])
         if job.job_id in done:
             continue
-        episodes = ProductionEpisodes(cfg, xc, pc)
-        try:
-            t0 = time.monotonic()
-            warm_up(episodes.sim(int(job.spec["task_id"])), x["setup_count"])
-            t1 = time.monotonic()
-            runner = EvalRunner(cfg, episodes, lambda key: None, out / "records", p_escalate=0.0, header=header,
-                                policy=policy)
-            runner(job)
-            t2 = time.monotonic()
-        finally:
-            episodes.close()
+        def attempt():
+            episodes = ProductionEpisodes(cfg, xc, pc)
+            try:
+                t0 = time.monotonic()
+                warm_up(episodes.sim(int(job.spec["task_id"])), x["setup_count"])
+                t1 = time.monotonic()
+                runner = EvalRunner(cfg, episodes, lambda key: None, out / "records", p_escalate=0.0, header=header,
+                                    policy=policy)
+                runner(job)
+                return runner, t0, t1, time.monotonic()
+            finally:
+                episodes.close()
+
+        job_dir = out / "records" / job.phase / job.job_id
+        (runner, t0, t1, t2), retried = transport.retry_episode(
+            attempt, health=servers_ok, cleanup=lambda: shutil.rmtree(job_dir, ignore_errors=True),
+            log=lambda m: print(f"{job.subject}: {m}", flush=True))
         run_row = pq.read_table(runner.job_dir(job) / "records" / "runs.parquet").to_pylist()[0]
         line = {"job_id": job.job_id, "run_id": job.subject, "setup_count": x["setup_count"], "run": run_row,
                 "policy": job.spec["policy"], "decisions": runner.decisions,
+                "transport_retries": len(retried), "transport_errors": retried,
                 "seconds": {"warm_up": round(t1 - t0, 2), "episode": round(t2 - t1, 2)},
                 "calibration_hash": cfg.calibration_hash, "image_digests": header.get("image_digests"),
                 "servers": {k: v.get("batching") for k, v in infos.items()}, "pi05_gate": gate, "platform": platform}

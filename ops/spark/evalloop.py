@@ -13,7 +13,9 @@ Standard library only (runs on the host); `compare` needs pyarrow for the record
         two output folders of the same evaluation jobs (step 680 and step 690): per job, the result line (run row,
         decisions, policy, setup count, calibration, image digests, server geometry, gate) and the records (runs,
         events, steps tables) must be equal; the gate logs must hold the same requests (the multiset of action
-        hashes). Timing (seconds) and the code commit are reported, not compared. Exit 1 on any difference.
+        hashes). Timing (seconds), the code commit and the transport retries are reported, not compared. Exit 1 on
+        any difference. --ignore-decision-fields F,G: leave these keys out of every decision record before comparing
+        (to compare runs from before and after a commit that adds logged fields, such as can_escalate).
 """
 from __future__ import annotations
 
@@ -89,9 +91,11 @@ def results(d: Path) -> dict[str, dict]:
 
 
 def table(d: Path, phase: str, job: str, name: str):
-    import pyarrow.parquet as pq
     p = d / "records" / phase / job / "records" / f"{name}.parquet"
-    return pq.read_table(p).to_pylist() if p.exists() else None
+    if not p.exists():
+        return None
+    import pyarrow.parquet as pq
+    return pq.read_table(p).to_pylist()
 
 
 def gate_hashes(d: Path) -> collections.Counter:
@@ -99,14 +103,22 @@ def gate_hashes(d: Path) -> collections.Counter:
     return collections.Counter(json.loads(l).get("actions_sha256") for l in open(p)) if p.exists() else collections.Counter()
 
 
-def compare(a: Path, b: Path) -> dict:
+def _strip(decisions, fields):
+    return [{k: v for k, v in d.items() if k not in fields} for d in decisions] if isinstance(decisions, list) else decisions
+
+
+def compare(a: Path, b: Path, ignore_decision_fields=()) -> dict:
     ra, rb = results(a), results(b)
+    ign = set(ignore_decision_fields)
     rep = {"jobs_a": len(ra), "jobs_b": len(rb), "only_a": sorted(set(ra) - set(rb)), "only_b": sorted(set(rb) - set(ra)),
            "differences": [], "commits": sorted({x.get("platform", {}).get("repo_commit", "")[:7] for x in [*ra.values(), *rb.values()]})}
     for job in sorted(set(ra) & set(rb)):
         x, y = ra[job], rb[job]
         for k in SAME:
-            if x.get(k) != y.get(k):
+            xv, yv = x.get(k), y.get(k)
+            if k == "decisions" and ign:
+                xv, yv = _strip(xv, ign), _strip(yv, ign)
+            if xv != yv:
                 rep["differences"].append({"job": job, "field": k})
         phase = x["run"].get("run_id", x["run_id"]).split("/")[0] if isinstance(x.get("run"), dict) else x["run_id"].split("/")[0]
         for t in TABLES:
@@ -114,6 +126,8 @@ def compare(a: Path, b: Path) -> dict:
                 rep["differences"].append({"job": job, "table": t})
     ga, gb = gate_hashes(a), gate_hashes(b)
     rep["gate_requests"] = [sum(ga.values()), sum(gb.values())]
+    rep["transport_retries"] = [sum(int(x.get("transport_retries") or 0) for x in r.values()) for r in (ra, rb)]
+    rep["ignored_decision_fields"] = sorted(ign)
     if ga != gb:
         rep["differences"].append({"gate": "the gate logs hold different requests"})
     rep["equal"] = not rep["differences"] and not rep["only_a"] and not rep["only_b"] and bool(ra)
@@ -128,6 +142,7 @@ def main(argv=None):
     s.add_argument("--log", required=True); s.add_argument("--start", type=float, required=True)
     s.add_argument("--end", type=float, required=True); s.add_argument("--out", required=True)
     c = sub.add_parser("compare"); c.add_argument("a"); c.add_argument("b"); c.add_argument("--out", default=None)
+    c.add_argument("--ignore-decision-fields", default="", help="comma-separated decision keys to leave out")
     a = ap.parse_args(argv)
     if a.cmd == "jobs":
         try:
@@ -141,7 +156,7 @@ def main(argv=None):
         Path(a.out).write_text("".join(lines))
         print(f"{len(lines)} gate requests -> {a.out}")
     else:
-        rep = compare(Path(a.a), Path(a.b))
+        rep = compare(Path(a.a), Path(a.b), [f for f in a.ignore_decision_fields.split(",") if f])
         if a.out:
             Path(a.out).write_text(json.dumps(rep, indent=1))
         print(json.dumps({k: v for k, v in rep.items() if k != "differences"} | {"n_differences": len(rep["differences"])}))
