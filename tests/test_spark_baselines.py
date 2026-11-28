@@ -150,12 +150,16 @@ def test_usage_counts_offered_points_and_thirds(tmp_path, logged):
     t0, t1 = rep["tasks"]["0"], rep["tasks"]["1"]
     assert (t0["decision_points"], t0["offered"], t0["escalations"]) == (30, 30, 3)
     assert t0["offered_by_third"] == [17, 13, 0] and t0["escalations_by_third"] == [2, 1, 0]
-    assert t0["third_usage"] == [2 / 17, 1 / 13, 0.0] and t0["usage"] == 3 / 30
-    assert (t1["offered"], t1["escalations"], t1["usage"]) == (26, 26, 1.0)          # 26 points not offered
+    assert t0["third_escalation_rate"] == [2 / 17, 1 / 13, 0.0] and t0["escalation_rate"] == 3 / 30
+    assert (t0["pi05_steps"], t0["steps"], t0["usage"]) == (30, 300, 0.1)
+    assert (t1["offered"], t1["escalations"], t1["escalation_rate"]) == (26, 26, 1.0)    # 26 points not offered
+    assert (t1["pi05_steps"], t1["steps"], t1["usage"]) == (260, 520, 0.5)
     assert t1["lines_logged" if logged else "lines_rebuilt"] == 1 and t1["rebuild_mismatches"] == 0
-    assert rep["params"]["random"]["rates"] == {"0": 0.1, "1": 1.0} == rep["params"]["fixed"]["usages"]
-    assert rep["params"]["step_matched"]["third_rates"]["0"] == t0["third_usage"]
+    assert rep["params"]["random"]["rates"] == {"0": 0.1, "1": 1.0}                  # escalation rates
+    assert rep["params"]["fixed"]["usages"] == {"0": 0.1, "1": 0.5}                  # π0.5 steps / steps
+    assert rep["params"]["step_matched"]["third_rates"]["0"] == t0["third_escalation_rate"]
     assert rep["params"]["early_first"] is None and rep["pooled"]["offered"] == 56
+    assert rep["pooled"]["usage"] == 290 / 820 and rep["pooled"]["escalation_rate"] == 29 / 56
 
 
 def test_round_1_rebuild_is_exact_with_abandoned_escalations(tmp_path):
@@ -182,18 +186,21 @@ def test_round_1_rebuild_is_exact_with_abandoned_escalations(tmp_path):
         MU.rebuild_offered(bad, 260, 10)
 
 
-def test_early_first_n_comes_from_the_random_run_at_the_same_usage(tmp_path):
+def test_early_first_n_comes_from_the_random_run_at_the_same_rates(tmp_path):
+    # task 1's episode runs 400 steps over its 20 points (the steps count is the run row's): escalation rate 0.1,
+    # usage 20 / 400 = 0.05; (a) and (d) take the rate, (b) and (c) the usage
     write(tmp_path / "dec", [line(0, i, seq("e" + "l" * 9), logged=False) for i in range(4)]
-                            + [line(1, 0, seq("ee" + "l" * 18), logged=False)])
+                            + [line(1, 0, seq("ee" + "l" * 18), logged=False, steps=400)])
     rep = MU.build([tmp_path / "dec"])
-    u = rep["params"]["random"]["rates"]
-    assert u == {"0": 0.1, "1": 0.1}
-    pol = {"method": "random", "rates": u}
+    rates = rep["params"]["random"]["rates"]
+    assert rates == {"0": 0.1, "1": 0.1} and rep["params"]["fixed"]["usages"] == {"0": 0.1, "1": 0.05}
+    pol = {"method": "random", "rates": rates}
     write(tmp_path / "a", [line(0, i, seq("l" * n), logged=True, method="random", policy=pol) for i, n in
                            enumerate((40, 44, 46, 51))] + [line(1, 0, seq("l" * 52), logged=True, method="random", policy=pol)])
     rep = MU.build([tmp_path / "dec"], [tmp_path / "a"])
     assert rep["random_run"]["mean_points_per_episode"] == {"0": 45.25, "1": 52.0}
-    assert rep["params"]["early_first"] == {"ns": {"0": 5, "1": 5}}            # 4.525 -> 5, 5.2 -> 5
+    assert rep["params"]["early_first"] == {"ns": {"0": 5, "1": 3}}            # 0.1 x 45.25 -> 5, 0.05 x 52 -> 3
+    assert rep["random_run"]["realized_escalation_rate"] == {"0": 0.0, "1": 0.0}
     bad = {"method": "random", "rates": {"0": 0.2, "1": 0.1}}
     write(tmp_path / "b", [line(t, 0, seq("l" * 10), logged=True, method="random", policy=bad) for t in (0, 1)])
     with pytest.raises(SystemExit, match="not the \\(a\\) run"):
@@ -216,7 +223,8 @@ def test_mixed_methods_duplicates_and_empty_folders_are_refused(tmp_path):
 def test_cli_writes_params_that_evaluate_plan_reads(tmp_path, capsys):
     write(tmp_path / "dec", [line(t, 0, seq("e" + "l" * 19), logged=False) for t in range(10)])
     MU.main([str(tmp_path / "dec"), "--out", str(tmp_path / "p.json")])
-    assert json.loads(capsys.readouterr().out)["usage"] == 0.05
+    got = json.loads(capsys.readouterr().out)
+    assert got["usage"] == 0.05 and got["escalation_rate"] == 0.05
     for m in ("random", "step_matched", "fixed"):
         a = args(method=m, params=str(tmp_path / "p.json"))
         pol = EV.scripted_policy(a)

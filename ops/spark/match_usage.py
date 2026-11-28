@@ -4,8 +4,8 @@ amendment's item (2)). Standard library only; reads result lines, writes one JSO
     python match_usage.py DIR [DIR ...] --out PARAMS.json [--random-run DIR ...] [--budget 260] [--segment 10]
 
 DIR: folders of `evaluate.py run` result lines (`*-results-*.jsonl`), e.g. one decider's fold folders. All lines
-must come from one method (and one decider name); a run id twice is refused. Usage is pooled per task over every
-episode of that task.
+must come from one method (and one decider name); a run id twice is refused. Everything is pooled per task over
+every episode of that task.
 
 Offered points: a decision point is offered when at least one segment of π0.5 budget is left. Lines that log
 `can_escalate` (runs from this commit on) are read as logged. Round 1's lines do not, so it is rebuilt from the
@@ -16,14 +16,15 @@ answer, no budget charged). Lines that log it are rebuilt too, as a check: `rebu
 where the two differ (expected 0).
 
 Per task: episodes, decision points, offered points, escalations (every escalate choice, abandoned ones included),
-usage u = escalations / offered points, the same per third of the episode (steps 0-169, 170-339, 340-519), mean
-decision points and mean offered points per episode. Parameters (the `params` block, read by `evaluate.py plan
---params`):
-  random       (a)  rates[task] = u
-  step_matched (d)  third_rates[task] = the per-third usage (0 where the run had no offered point in that third)
+the escalation rate r = escalations / offered points, the same per third of the episode (steps 0-169, 170-339,
+340-519), mean decision points and mean offered points per episode, and the usage (the amendment's definition)
+u = π0.5 steps / executed steps, both summed over the task's episodes from the run rows. Parameters (the `params`
+block, read by `evaluate.py plan --params`):
+  random       (a)  rates[task] = r
+  step_matched (d)  third_rates[task] = the per-third escalation rate (0 where the run had no offered point there)
   fixed        (b)  usages[task] = u (the floor rule's fractional spacing 1/u)
-  early_first  (c)  ns[task] = round-half-up(u x mean decision points per episode of the (a) run at the same u);
-                    only with --random-run (that run's policy rates must equal u), else null
+  early_first  (c)  ns[task] = round-half-up(u x mean decision points per episode of the (a) run, the run at the
+                    same escalation rates); only with --random-run (its policy rates must equal r), else null
 """
 from __future__ import annotations
 
@@ -94,11 +95,13 @@ def usage(lines, budget: int, segment: int) -> dict:
     for x in lines:
         t = int(x["run"]["task_id"])
         r = tasks.setdefault(t, {"episodes": 0, "decision_points": 0, "offered": 0, "escalations": 0,
+                                 "pi05_steps": 0, "steps": 0,
                                  "offered_by_third": [0, 0, 0], "escalations_by_third": [0, 0, 0],
                                  "lines_logged": 0, "lines_rebuilt": 0, "rebuild_mismatches": 0})
         ds = sorted(x["decisions"], key=lambda d: d["index"])
         off, logged, mism = offered_points(x, budget, segment)
         r["episodes"] += 1
+        r["pi05_steps"] += int(x["run"]["pi05_steps"]); r["steps"] += int(x["run"]["steps"])
         r["decision_points"] += len(ds)
         r["lines_logged" if logged else "lines_rebuilt"] += 1
         r["rebuild_mismatches"] += mism
@@ -110,8 +113,9 @@ def usage(lines, budget: int, segment: int) -> dict:
             r["offered"] += 1; r["offered_by_third"][k] += 1
             r["escalations"] += esc; r["escalations_by_third"][k] += esc
     for r in tasks.values():
-        r["usage"] = r["escalations"] / r["offered"] if r["offered"] else 0.0
-        r["third_usage"] = [e / o if o else 0.0 for e, o in zip(r["escalations_by_third"], r["offered_by_third"])]
+        r["escalation_rate"] = r["escalations"] / r["offered"] if r["offered"] else 0.0
+        r["third_escalation_rate"] = [e / o if o else 0.0 for e, o in zip(r["escalations_by_third"], r["offered_by_third"])]
+        r["usage"] = r["pi05_steps"] / r["steps"] if r["steps"] else 0.0
         r["mean_points_per_episode"] = r["decision_points"] / r["episodes"]
         r["mean_offered_per_episode"] = r["offered"] / r["episodes"]
     return {str(t): tasks[t] for t in sorted(tasks)}
@@ -133,10 +137,14 @@ def build(dirs, random_dirs=None, budget: int = 260, segment: int = 10) -> dict:
     lines = read_lines(dirs)
     src = describe(lines)
     per = usage(lines, budget, segment)
-    tot = {k: sum(r[k] for r in per.values()) for k in ("episodes", "decision_points", "offered", "escalations")}
-    tot["usage"] = tot["escalations"] / tot["offered"] if tot["offered"] else 0.0
+    tot = {k: sum(r[k] for r in per.values())
+           for k in ("episodes", "decision_points", "offered", "escalations", "pi05_steps", "steps")}
+    tot["escalation_rate"] = tot["escalations"] / tot["offered"] if tot["offered"] else 0.0
+    tot["usage"] = tot["pi05_steps"] / tot["steps"] if tot["steps"] else 0.0
+    rate = {t: r["escalation_rate"] for t, r in per.items()}
     u = {t: r["usage"] for t, r in per.items()}
-    params = {"random": {"rates": u}, "step_matched": {"third_rates": {t: r["third_usage"] for t, r in per.items()}},
+    params = {"random": {"rates": rate},
+              "step_matched": {"third_rates": {t: r["third_escalation_rate"] for t, r in per.items()}},
               "fixed": {"usages": u}, "early_first": None}
     out = {"source": {**src, "folders": [str(d) for d in dirs]}, "budget_steps": budget, "segment_steps": segment,
            "tasks": per, "pooled": tot, "params": params}
@@ -151,16 +159,17 @@ def build(dirs, random_dirs=None, budget: int = 260, segment: int = 10) -> dict:
             if t not in rper:
                 raise SystemExit(f"--random-run has no episodes of task {t}")
             pol = next(x["policy"] for x in rl if str(x["run"]["task_id"]) == t)
-            rate = pol.get("rate", (pol.get("rates") or {}).get(t))
-            if rate is None or abs(float(rate) - u[t]) > 1e-12:
-                mism.append(f"task {t}: run rate {rate}, usage {u[t]}")
+            got = pol.get("rate", (pol.get("rates") or {}).get(t))
+            if got is None or abs(float(got) - rate[t]) > 1e-12:
+                mism.append(f"task {t}: run rate {got}, escalation rate {rate[t]}")
             ns[t] = round_half_up(u[t] * rper[t]["mean_points_per_episode"])
         if mism:
-            raise SystemExit("--random-run is not the (a) run at this usage: " + "; ".join(mism))
+            raise SystemExit("--random-run is not the (a) run at these escalation rates: " + "; ".join(mism))
         params["early_first"] = {"ns": ns}
         out["random_run"] = {**rs, "folders": [str(d) for d in random_dirs],
                              "mean_points_per_episode": {t: r["mean_points_per_episode"] for t, r in rper.items()},
-                             "realized_usage": {t: r["usage"] for t, r in rper.items()}}
+                             "realized_usage": {t: r["usage"] for t, r in rper.items()},
+                             "realized_escalation_rate": {t: r["escalation_rate"] for t, r in rper.items()}}
     return out
 
 
@@ -174,7 +183,8 @@ def main(argv=None):
     Path(a.out).write_text(json.dumps(rep, indent=1, sort_keys=True) + "\n")
     p = rep["pooled"]
     print(json.dumps({"out": a.out, "method": rep["source"]["method"], "episodes": p["episodes"],
-                      "offered": p["offered"], "escalations": p["escalations"], "usage": round(p["usage"], 6),
+                      "offered": p["offered"], "escalations": p["escalations"],
+                      "escalation_rate": round(p["escalation_rate"], 6), "usage": round(p["usage"], 6),
                       "rebuild_mismatches": sum(r["rebuild_mismatches"] for r in rep["tasks"].values()),
                       "early_first": rep["params"]["early_first"] is not None}))
 
