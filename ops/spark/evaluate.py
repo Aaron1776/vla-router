@@ -6,10 +6,17 @@ for fresh-start runs, amendment 62 (2)). π0.5 is reached only through the gate 
 
 Methods (`--method`):
 - `xvla_only`: X-VLA alone (profile `none`). `pi05_only`: π0.5 alone (profile `none`, through the gate).
-- `fixed`: routed, `router` profile, escalates at every `--spacing`-th decision point (index % spacing == 0).
-- `random`: routed, `router` profile, escalates with probability `--rate` (`vlar_ops.plan.unit_uniform(rollout seed, "eval_random", index)`
-  per decision point: reproducible and independent of call order).
-  Scripted methods run to 520 steps with no live time cut and are scored offline from their event logs.
+- Scripted baselines (`schedules.py`; routed, `router` profile, escalating only at offered points, run to 520 steps
+  with no live time cut and scored offline from their event logs), parameters from `--params P` (the JSON
+  `match_usage.py` writes; its block for the method) or given directly:
+  `random` (a): `--rate R`, draw `vlar_ops.plan.unit_uniform(rollout seed, "eval_random", index)` < rate.
+  `step_matched` (d): a rate per task and third of the episode (only from `--params`), the same draws.
+  `fixed` (b): `--usage U`, the floor rule floor((i+1)U) > floor(iU); `--spacing K` is round 1's index % K == 0.
+  `early_first` (c): `--first-n N`, the first N offered points of every episode.
+  `control` (e): `--scenes-csv base-runs.csv` (its failed runs' scenes) and `--until-step 170`: every offered point
+  before that step in those scenes, never elsewhere; `--only-scenes` plans only those scenes.
+  Every decision record carries `can_escalate` and `budget_remaining` (π0.5 steps left), and `abandoned` when an
+  escalation found no π0.5 answer (no budget charged).
 - `decider`: routed under the decider's own profile with the live time limit, deciding from `observe()`
   (`live.py`): `--decider-dir <vlar_train fold dir>` or `--decider dummy:<decider name>` (random weights).
 
@@ -28,8 +35,8 @@ from pathlib import Path
 FRESH_SETUP_COUNT = 2          # option (A): a fresh simulator per episode
 METHODS = {"xvla_only": dict(mode="xvla_only", profile="none", record="off", time_limit=False),
            "pi05_only": dict(mode="pi05_only", profile="none", record="off", time_limit=False),
-           "fixed": dict(mode="routed", profile="router", record="off", time_limit=False),
-           "random": dict(mode="routed", profile="router", record="off", time_limit=False),
+           **{k: dict(mode="routed", profile="router", record="off", time_limit=False)
+              for k in ("fixed", "random", "step_matched", "early_first", "control")},
            "decider": dict(mode="routed", profile=None, record="off", time_limit=True)}
 
 
@@ -38,14 +45,49 @@ def span(text: str) -> list[int]:
     return list(range(int(lo), int(hi or lo) + 1))
 
 
+DIRECT = {"random": ("rate",), "fixed": ("usage", "spacing"), "early_first": ("first_n",), "step_matched": (),
+          "control": ("scenes_csv",)}
+FIELD = {"rate": "rate", "usage": "usage", "spacing": "spacing", "first_n": "n"}
+
+
+def failed_scenes(csv_path: str) -> list[list[int]]:
+    """The (task, init) scenes of a runs table's failed runs (References/l4-phase0/runs/base-runs.csv)."""
+    import csv
+    rows = list(csv.DictReader(open(csv_path)))
+    bad = [r for r in rows if str(r["success"]).strip().lower() not in ("true", "false")]
+    if bad or not rows:
+        raise SystemExit(f"{csv_path}: success must be True or False in every row ({len(bad)} rows are not)")
+    return sorted({(int(r["task_id"]), int(r["init_idx"])) for r in rows if str(r["success"]).strip().lower() == "false"})
+
+
+def scripted_policy(a) -> dict:
+    import hashlib
+    import schedules
+    given = [k for k in DIRECT[a.method] if getattr(a, k) is not None]
+    if bool(a.params) + len(given) != 1:
+        raise SystemExit(f"{a.method}: give exactly one of --params or {', '.join('--' + k.replace('_', '-') for k in DIRECT[a.method]) or '(none)'}")
+    if a.params:
+        blob = Path(a.params).read_bytes()
+        block = (json.loads(blob).get("params") or {}).get(a.method)
+        if not block:
+            raise SystemExit(f"{a.params} has no parameters for {a.method}")
+        policy = {**block, "method": a.method, "params_file": a.params, "params_sha256": hashlib.sha256(blob).hexdigest()}
+    elif a.method == "control":
+        policy = {"method": "control", "scenes": [list(s) for s in failed_scenes(a.scenes_csv)],
+                  "until_step": int(a.until_step), "scenes_csv": a.scenes_csv}
+    else:
+        k = given[0]
+        policy = {"method": a.method, FIELD[k]: getattr(a, k)}
+    schedules.check(policy, span(a.tasks))
+    return policy
+
+
 def cmd_plan(a):
     from vlar_ops.plan import episode_plan, load_collection_config
     m = dict(METHODS[a.method])
     policy = {"method": a.method}
-    if a.method == "fixed":
-        policy["spacing"] = int(a.spacing)
-    if a.method == "random":
-        policy["rate"] = float(a.rate)
+    if a.method in DIRECT:
+        policy = scripted_policy(a)
     if a.method == "decider":
         from live import RandomDecider, TrainedDecider
         dec = RandomDecider(a.decider.split(":", 1)[1]) if a.decider and a.decider.startswith("dummy:") \
@@ -58,17 +100,24 @@ def cmd_plan(a):
     plan = episode_plan(phase, tasks=span(a.tasks), inits=span(a.inits), namespace=ns, mode=m["mode"],
                         profile=m["profile"], record=m["record"], order_seed=0, scene="project",
                         extra=lambda t, i: {"time_limit": m["time_limit"], "policy": policy})
+    jobs = plan.jobs
+    if a.only_scenes:
+        if a.method != "control":
+            raise SystemExit("--only-scenes is for the control's scene list")
+        keep = {tuple(s) for s in policy["scenes"]}
+        jobs = [j for j in jobs if (int(j.spec["task_id"]), int(j.spec["init_idx"])) in keep]
     Path(a.out).mkdir(parents=True, exist_ok=True)
     dst = Path(a.out) / f"{phase}-jobs.jsonl"
     dst.write_text("".join(json.dumps({"job": asdict(j), "setup_count": FRESH_SETUP_COUNT}, default=float) + "\n"
-                           for j in plan.jobs))
-    print(json.dumps({"phase": phase, "jobs": len(plan.jobs), "namespace": ns, "profile": m["profile"],
+                           for j in jobs))
+    print(json.dumps({"phase": phase, "jobs": len(jobs), "namespace": ns, "profile": m["profile"],
                       "time_limit": m["time_limit"], "policy": policy, "out": str(dst)}, default=str))
 
 
 def make_runner_class():
     from vlar_harness.collect import Runner, _run_row
     from vlar_ops.plan import unit_uniform
+    import schedules
 
     class EvalRunner(Runner):
         """`Runner` for evaluation jobs: the same episode code, with the job's live time limit and its policy."""
@@ -88,14 +137,13 @@ def make_runner_class():
             p = job.spec["policy"]
             if not dp.can_escalate:
                 return "local", None
-            if p["method"] == "fixed":
-                return ("escalate" if dp.index % int(p["spacing"]) == 0 else "local"), None
-            if p["method"] == "random":
-                u = unit_uniform(ep.state.rollout_seed, "eval_random", dp.index)
-                return ("escalate" if u < float(p["rate"]) else "local"), {"u": u}
             if p["method"] == "decider":
                 return self.policy.decide(ep.observe())
-            raise ValueError(f"no policy for {p['method']}")
+            spec = job.spec
+            return schedules.choose(p, task=int(spec["task_id"]), init=int(spec["init_idx"]),
+                                    rollout_seed=ep.state.rollout_seed, index=dp.index, step=dp.step,
+                                    can_escalate=dp.can_escalate, uniform=unit_uniform,
+                                    escalations_so_far=sum(d["choice"] == "escalate" for d in self.decisions))
 
         def _episode(self, job, out):
             spec = job.spec
@@ -109,8 +157,13 @@ def make_runner_class():
                     self.policy.new_episode()
                 while dp is not None:
                     choice, info = self._choice(job, ep, dp)
-                    self.decisions.append({"index": dp.index, "step": dp.step, "choice": choice, **(info or {})})
-                    dp = ep.decide(choice).next_point
+                    rec = {"index": dp.index, "step": dp.step, "choice": choice, **(info or {}),
+                           "can_escalate": bool(dp.can_escalate), "budget_remaining": int(dp.budget_remaining_steps)}
+                    self.decisions.append(rec)
+                    outcome = ep.decide(choice)
+                    if outcome.escalation_abandoned:
+                        rec["abandoned"] = True
+                    dp = outcome.next_point
             else:
                 ep.run_episode()
             res, st = ep.result(), ep.state
@@ -187,7 +240,12 @@ def main():
     p = sub.add_parser("plan")
     p.add_argument("--method", choices=METHODS, required=True); p.add_argument("--out", required=True)
     p.add_argument("--tag", default=""); p.add_argument("--tasks", default="0-9"); p.add_argument("--inits", default="0-49")
-    p.add_argument("--spacing", type=int, default=5); p.add_argument("--rate", type=float, default=0.1)
+    p.add_argument("--params", default=None, help="match_usage.py's JSON: its block for this method")
+    p.add_argument("--rate", type=float, default=None); p.add_argument("--usage", type=float, default=None)
+    p.add_argument("--spacing", type=int, default=None, help="round 1's integer spacing (index %% K == 0)")
+    p.add_argument("--first-n", type=int, default=None)
+    p.add_argument("--scenes-csv", default=None); p.add_argument("--until-step", type=int, default=170)
+    p.add_argument("--only-scenes", action="store_true")
     p.add_argument("--decider", default=None); p.add_argument("--decider-dir", default=None)
     p.add_argument("--min-members", type=int, default=5,
                    help="refuse a trained decider with fewer training-seed members (vlar_train trains 5)")

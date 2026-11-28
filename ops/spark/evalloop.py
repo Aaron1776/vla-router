@@ -26,7 +26,7 @@ import shlex
 import sys
 from pathlib import Path
 
-METHODS = ("xvla_only", "pi05_only", "fixed", "random", "decider")
+METHODS = ("xvla_only", "pi05_only", "fixed", "random", "step_matched", "early_first", "control", "decider")
 MIN_MEMBERS = 5
 SAME = ("run_id", "setup_count", "run", "policy", "decisions", "calibration_hash", "image_digests", "servers", "pi05_gate")
 TABLES = ("runs", "events", "steps")
