@@ -4,8 +4,10 @@ Standard library only (runs on the host); `compare` needs pyarrow for the record
     python evalloop.py jobs FILE
         validate a JSON-lines job list, one job per line: {"method": M, "tag": T, "args": "..."} (step 680's
         EVAL_METHOD, EVAL_TAG and EVAL_ARGS); print one tab-separated line per job: phase, method, tag, args.
-        The phase is `evaluate.py`'s: eval_<method>[_<tag>]. Refused: an unknown method, a tag that is not
-        [A-Za-z0-9_], two jobs with the same phase, a decider job without --decider-dir, and --min-members below 5.
+        The phase is `evaluate.py`'s: eval_<method>[_<tag>], or dagger_<method>[_<tag>] for a job with
+        `--namespace dagger` (DAgger collection). Refused: an unknown method, a tag that is not [A-Za-z0-9_], two
+        jobs with the same phase, a decider job without exactly one of --decider-dir and --collector-dir, an unknown
+        namespace, and --min-members below 5.
     python evalloop.py split-gate --log GATE.jsonl --start T0 --end T1 --out FILE
         the gate's log lines whose arrival time lies in [T0, T1] (one job's window: jobs run one after another, so
         this is exactly what step 680's per-job gate log would hold).
@@ -34,8 +36,19 @@ SAME = ("run_id", "setup_count", "run", "policy", "decisions", "calibration_hash
 TABLES = ("runs", "events", "steps")
 
 
-def phase_of(method: str, tag: str) -> str:
-    return f"eval_{method}" + (f"_{tag}" if tag else "")
+NAMESPACES = ("eval", "dagger")
+
+
+def namespace_of(toks: list[str]) -> str:
+    """The job's `--namespace` (evaluate.py's default: eval)."""
+    if "--namespace" in toks:
+        k = toks.index("--namespace")
+        return toks[k + 1] if k + 1 < len(toks) else ""
+    return "eval"
+
+
+def phase_of(method: str, tag: str, namespace: str = "eval") -> str:
+    return f"{namespace}_{method}" + (f"_{tag}" if tag else "")
 
 
 def parse_jobs(lines) -> list[tuple[str, str, str, str]]:
@@ -55,13 +68,16 @@ def parse_jobs(lines) -> list[tuple[str, str, str, str]]:
         if "\t" in args or "\n" in args:
             problems.append(f"line {n}: args must be one line without tabs")
         toks = shlex.split(args)
-        if m == "decider" and "--decider-dir" not in toks:
-            problems.append(f"line {n}: a decider job needs --decider-dir")
+        if m == "decider" and ("--decider-dir" in toks) == ("--collector-dir" in toks):
+            problems.append(f"line {n}: a decider job needs exactly one of --decider-dir and --collector-dir")
+        ns = namespace_of(toks)
+        if ns not in NAMESPACES:
+            problems.append(f"line {n}: namespace {ns!r} is not one of {NAMESPACES}")
         if "--min-members" in toks:
             k = toks.index("--min-members")
             if k + 1 >= len(toks) or not toks[k + 1].isdigit() or int(toks[k + 1]) < MIN_MEMBERS:
                 problems.append(f"line {n}: --min-members below {MIN_MEMBERS} is not allowed in the loop")
-        ph = phase_of(m, tag)
+        ph = phase_of(m, tag, ns)
         if ph in seen:
             problems.append(f"line {n}: phase {ph} appears twice")
         seen.add(ph)

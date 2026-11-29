@@ -18,12 +18,20 @@ Methods (`--method`):
   Every decision record carries `can_escalate` and `budget_remaining` (π0.5 steps left), and `abandoned` when an
   escalation found no π0.5 answer (no budget charged).
 - `decider`: routed under the decider's own profile with the live time limit, deciding from `observe()`
-  (`live.py`): `--decider-dir <vlar_train fold dir>` or `--decider dummy:<decider name>` (random weights).
+  (`live.py`): `--decider-dir <vlar_train fold dir>`, `--collector-dir <vlar_train collector dir>` (SPEC §9's
+  collectors, `vlar_train.collectors`) or `--decider dummy:<decider name>` (random weights).
+
+DAgger collection (SPEC §9; the Spark's draft S6): `--method decider --namespace dagger --record full`. The DAgger
+rollout-seed namespace instead of `eval` (amendment 8: evaluation seeds are never used in data collection), record
+`full` from the start (snapshot, camera images and a `points` row at every measured decision point, taken after the
+point's calls and before the decision, exactly as `vlar_harness.collect.Runner` does for base rollouts), and the
+phase `dagger_<method>_<tag>` in place of `eval_<method>_<tag>`. Record `full` is refused in the `eval` namespace and
+the `dagger` namespace for every method but `decider`.
 
 Transport (`transport.py`): X-VLA requests go without keep-alive (`Connection: close`); an episode that fails with a
 transport error is redone from scratch after a health check, up to 2 times (`transport_retries` in its result line).
 
-    python evaluate.py plan --method M --out DIR [--tag T] [--tasks 0-9] [--inits 0-49] [method options]
+    python evaluate.py plan --method M --out DIR [--tag T] [--tasks 0-9] [--inits 0-49 | 1-49:2] [method options]
     python evaluate.py run --jobs DIR/<phase>-jobs.jsonl --shard I/N --out DIR [--pi05-port 8779] [--limit K]
 """
 from __future__ import annotations
@@ -43,9 +51,22 @@ METHODS = {"xvla_only": dict(mode="xvla_only", profile="none", record="off", tim
            "decider": dict(mode="routed", profile=None, record="off", time_limit=True)}
 
 
+NAMESPACES = ("eval", "dagger")   # rollout-seed namespaces this driver plans in (collection-v1.yaml)
+
+
 def span(text: str) -> list[int]:
-    lo, _, hi = text.partition("-")
-    return list(range(int(lo), int(hi or lo) + 1))
+    """`a-b` (inclusive), `a` alone, or `a-b:s` (every s-th from a: `1-49:2` is the odd initial states)."""
+    body, _, step = text.partition(":")
+    lo, _, hi = body.partition("-")
+    k = int(step or 1)
+    if k < 1:
+        raise SystemExit(f"{text}: the step must be at least 1")
+    return list(range(int(lo), int(hi or lo) + 1, k))
+
+
+def phase_name(method: str, tag: str = "", namespace: str = "eval") -> str:
+    """`eval_<method>[_<tag>]`, or `dagger_<method>[_<tag>]` for DAgger collection (`evalloop.phase_of` agrees)."""
+    return f"{namespace}_{method}" + (f"_{tag}" if tag else "")
 
 
 DIRECT = {"random": ("rate",), "fixed": ("usage", "spacing"), "early_first": ("first_n",), "step_matched": (),
@@ -91,15 +112,33 @@ def cmd_plan(a):
     policy = {"method": a.method}
     if a.method in DIRECT:
         policy = scripted_policy(a)
+    if a.namespace not in NAMESPACES:
+        raise SystemExit(f"--namespace {a.namespace}: one of {NAMESPACES}")
+    if a.namespace == "dagger" and a.method != "decider":
+        raise SystemExit("the dagger namespace is for DAgger collection: --method decider only")
+    if a.record == "full" and a.namespace != "dagger":
+        raise SystemExit("record full is for DAgger collection (--namespace dagger); evaluation records off")
+    m["record"] = a.record if a.method == "decider" else m["record"]
+    if a.method != "decider" and a.record != "off":
+        raise SystemExit(f"{a.method}: record off only")
     if a.method == "decider":
         from live import RandomDecider, TrainedDecider
-        dec = RandomDecider(a.decider.split(":", 1)[1]) if a.decider and a.decider.startswith("dummy:") \
-            else TrainedDecider.load(a.decider_dir, min_members=int(a.min_members))
+        given = [k for k in ("decider", "decider_dir", "collector_dir") if getattr(a, k)]
+        if len(given) != 1:
+            raise SystemExit("decider: give exactly one of --decider dummy:<name>, --decider-dir, --collector-dir")
+        if a.decider:
+            if not a.decider.startswith("dummy:"):
+                raise SystemExit("--decider takes dummy:<decider name>")
+            dec = RandomDecider(a.decider.split(":", 1)[1])
+        elif a.collector_dir:
+            dec = TrainedDecider.load_collector(a.collector_dir, min_members=int(a.min_members))
+        else:
+            dec = TrainedDecider.load(a.decider_dir, min_members=int(a.min_members))
         m["profile"] = dec.profile
         policy.update({**dec.meta, "decider_arg": a.decider or None, "decider_dir": a.decider_dir,
-                       "min_members": int(a.min_members)})
-    ns = int(load_collection_config()["rollout_seed_namespaces"]["eval"])
-    phase = f"eval_{a.method}" + (f"_{a.tag}" if a.tag else "")
+                       "collector_dir": a.collector_dir, "min_members": int(a.min_members)})
+    ns = int(load_collection_config()["rollout_seed_namespaces"][a.namespace])
+    phase = phase_name(a.method, a.tag, a.namespace)
     plan = episode_plan(phase, tasks=span(a.tasks), inits=span(a.inits), namespace=ns, mode=m["mode"],
                         profile=m["profile"], record=m["record"], order_seed=0, scene="project",
                         extra=lambda t, i: {"time_limit": m["time_limit"], "policy": policy})
@@ -114,11 +153,13 @@ def cmd_plan(a):
     dst.write_text("".join(json.dumps({"job": asdict(j), "setup_count": FRESH_SETUP_COUNT}, default=float) + "\n"
                            for j in jobs))
     print(json.dumps({"phase": phase, "jobs": len(jobs), "namespace": ns, "profile": m["profile"],
-                      "time_limit": m["time_limit"], "policy": policy, "out": str(dst)}, default=str))
+                      "record": m["record"], "time_limit": m["time_limit"], "policy": policy, "out": str(dst)},
+                     default=str))
 
 
 def make_runner_class():
     from vlar_harness.collect import Runner, _run_row
+    from vlar_harness.snapshot import SnapshotStore
     from vlar_ops.plan import unit_uniform
     import schedules
 
@@ -127,7 +168,7 @@ def make_runner_class():
 
         def __init__(self, *a, policy, **k):
             super().__init__(*a, **k)
-            self.policy, self.decisions = policy, []
+            self.policy, self.decisions, self.points = policy, [], 0
 
         def refuse(self, job):
             spec = job.spec
@@ -154,11 +195,13 @@ def make_runner_class():
             episode_id = job.subject
             dp = ep.start(int(spec["init_idx"]), int(spec["rollout_seed"]), spec["mode"], episode_id,
                           profile=spec["profile"], record=spec["record"], time_limit=bool(spec.get("time_limit")))
-            self.decisions = []
+            self.decisions, self.points = [], 0
             if spec["mode"] == "routed":
                 if self.policy is not None:
                     self.policy.new_episode()
                 while dp is not None:
+                    if spec["record"] == "full":
+                        self._record_point(ep, dp, episode_id, out)
                     choice, info = self._choice(job, ep, dp)
                     rec = {"index": dp.index, "step": dp.step, "choice": choice, **(info or {}),
                            "can_escalate": bool(dp.can_escalate), "budget_remaining": int(dp.budget_remaining_steps)}
@@ -173,7 +216,19 @@ def make_runner_class():
             out.add_run(_run_row(episode_id, "episode", st, res, episode_id=episode_id))
             out.add_steps(episode_id, ep.trajectory)
             out.add_events(episode_id, ep.own_events)
-            return {"run_id": episode_id, "success": res.success, "steps": res.steps}
+            return {"run_id": episode_id, "success": res.success, "steps": res.steps, "points": self.points}
+
+        def _record_point(self, ep, dp, episode_id, out):
+            """Record `full` (DAgger collection): what `Runner._episode` writes at a measured decision point (its
+            snapshot, taken after the point's calls, its camera images and its `points` row), before the decision."""
+            m = ep.point_meas
+            if m is not None and m["index"] == dp.index:
+                sid = SnapshotStore.make_id(episode_id, dp.index)
+                out.put_snapshot(sid, ep.snapshot(header=self.header))
+                out.put_images(episode_id, dp.index, {k: ep.sim.obs[k] for k in ep.sim.camera_keys})
+                out.add_point(episode_id, m, budget_remaining_steps=dp.budget_remaining_steps, snapshot_id=sid,
+                              n_samples=ep.K)
+                self.points += 1
 
     return EvalRunner
 
@@ -213,8 +268,12 @@ def cmd_run(a):
     if pol.get("method") == "decider":
         from live import RandomDecider, TrainedDecider
         arg = pol.get("decider_arg") or ""
-        policy = RandomDecider(arg.split(":", 1)[1]) if arg.startswith("dummy:") \
-            else TrainedDecider.load(pol["decider_dir"], min_members=int(pol.get("min_members", 1)))
+        if arg.startswith("dummy:"):
+            policy = RandomDecider(arg.split(":", 1)[1])
+        elif pol.get("collector_dir"):
+            policy = TrainedDecider.load_collector(pol["collector_dir"], min_members=int(pol.get("min_members", 1)))
+        else:
+            policy = TrainedDecider.load(pol["decider_dir"], min_members=int(pol.get("min_members", 1)))
     EvalRunner = make_runner_class()
     out = Path(a.out); res_path = out / f"{phase}-results-{i}.jsonl"
     done = {json.loads(line)["job_id"] for line in open(res_path)} if res_path.exists() else set()
@@ -237,13 +296,14 @@ def cmd_run(a):
                 episodes.close()
 
         job_dir = out / "records" / job.phase / job.job_id
+        shutil.rmtree(job_dir, ignore_errors=True)   # not done: anything there is an interrupted attempt's
         (runner, t0, t1, t2), retried = transport.retry_episode(
             attempt, health=servers_ok, cleanup=lambda: shutil.rmtree(job_dir, ignore_errors=True),
             log=lambda m: print(f"{job.subject}: {m}", flush=True))
         run_row = pq.read_table(runner.job_dir(job) / "records" / "runs.parquet").to_pylist()[0]
         line = {"job_id": job.job_id, "run_id": job.subject, "setup_count": x["setup_count"], "run": run_row,
                 "policy": job.spec["policy"], "decisions": runner.decisions,
-                "transport_retries": len(retried), "transport_errors": retried,
+                "points": runner.points, "transport_retries": len(retried), "transport_errors": retried,
                 "seconds": {"warm_up": round(t1 - t0, 2), "episode": round(t2 - t1, 2)},
                 "calibration_hash": cfg.calibration_hash, "image_digests": header.get("image_digests"),
                 "servers": {k: v.get("batching") for k, v in infos.items()}, "pi05_gate": gate, "platform": platform}
@@ -266,6 +326,9 @@ def main():
     p.add_argument("--scenes-csv", default=None); p.add_argument("--until-step", type=int, default=170)
     p.add_argument("--only-scenes", action="store_true")
     p.add_argument("--decider", default=None); p.add_argument("--decider-dir", default=None)
+    p.add_argument("--collector-dir", default=None, help="a vlar_train collector (SPEC §9): collector.json, checkpoints")
+    p.add_argument("--namespace", default="eval", help="rollout-seed namespace: eval, or dagger for DAgger collection")
+    p.add_argument("--record", default="off", choices=("off", "full"), help="full: DAgger collection only")
     p.add_argument("--min-members", type=int, default=5,
                    help="refuse a trained decider with fewer training-seed members (vlar_train trains 5)")
     r = sub.add_parser("run")
