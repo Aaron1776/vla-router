@@ -34,7 +34,7 @@ case "${ROUND}" in
 esac
 mkdir -p "${W}/logs"
 IMG="vlar-sim:$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "${V}/etc/image-digests.json")"
-CPU=(docker run --rm --user "$(id -u):$(id -g)" --network none -e OMP_NUM_THREADS=4 -e MKL_NUM_THREADS=4
+CPU=(docker run --rm --cpus 4 --user "$(id -u):$(id -g)" --network none -e OMP_NUM_THREADS=4 -e MKL_NUM_THREADS=4
      -e CUDA_VISIBLE_DEVICES= -e VLAR_CALIBRATION="${VLAR_SPARK_ROOT}/etc/calibration/calibration.yaml"
      -v "${VLAR_SPARK_ROOT}:${VLAR_SPARK_ROOT}" -v "${SEALED}:${SEALED}:ro" -v "${HANDOFF}:/data:ro"
      -v "${V}/spark/var/phase0/eval:${V}/spark/var/phase0/eval:ro"
