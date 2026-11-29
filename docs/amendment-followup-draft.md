@@ -51,7 +51,6 @@ Each uses the exact McNemar test on success (the test K1 to K3 are judged by) an
   - the four 2 x 2 deciders against X-VLA alone;
   - `router_hist` minus R4 (unmatched; reported with both usages);
   - success against π0.5 usage for every method, with the R2 and R4 points.
-
 (5) **Training-seed spread of amendment 78's primary (descriptive, already run, exploratory).** The deciders were retrained on the Mac with 9 new seed sets through the registered training code; seed set 0 reproduces the registered run. Across the 10 sets the primary's point estimate has mean +0.0009 and standard deviation 0.0035, and the registered -0.0069 is the lowest of them. This is reported beside the registered value and does not change the registered verdict.
 
 (6) **Order and cut.** The runs go R1, R2, R3, R4; R3 needs R2's output. No new run starts after Nov 30 23:59 MST. What has not started by then is cut and reported. Every run is fixed at 500 episodes, with no stopping on a look.
@@ -60,13 +59,14 @@ Not run, and reported as not run:
 - §10's fixed schedule;
 - step-matched random;
 - random matched to `router_hist`;
-- the post-DAgger λ sweep.
+- the post-DAgger λ sweep;
+- a run of the learned deciders without the time limit. Every decider takes the remaining time as an input (`deciders.py`), and with the limit off the harness reports it as infinite, so the deciders return NaN and never escalate. Such a run would need inputs the deciders were never trained on, so it is not done. The dependence is reported as a design finding.
 
 The code for the fixed schedule and step-matched random exists but is unused.
 
 (7) **Disclosures.**
 - (i) The pilot-phase run records repeat batch A's run ids, so amendment 78's records view excluded the 1,221 pilot-phase runs. The pilot has no labelled points, and all 1,390 were used.
-- (ii) Live round 1 stopped once (05:05Z Nov 28, an X-VLA server connection reset on one shard). It was relaunched unchanged, and one episode of `cascader_hist` fold 1 ran in a second server session.
+- (ii) Live round 1 lost a connection to the X-VLA server on one shard twice: at 05:05Z Nov 28 (`cascader_hist` fold 1) and at 08:57Z (`cascader_hist` fold 4). Each time the invocation was resumed unchanged, and only the missing episodes ran, in a new server session: 1 episode in fold 1 and 3 in fold 4. An episode cut off mid-run is discarded and rerun from its start with the same seeds, which is the code's existing resume behaviour. From the second stop on, the sealed launcher retries a failed invocation up to 3 times, and every retry is logged and disclosed.
 - (iii) Within each task, round 1 runs the four deciders in a fixed order, with the same seeds for every method and the servers restarted for each job (step 680).
 - (iv) `pi05_failed_requests` counts failed simulated network attempts, not requests (§5, amendment 13). Reports give failed attempts per request, and abandoned escalations from the event logs.
 - (v) Exploratory analyses on the unblinded labels (about 180 fits) are in `docs/notes/`. None of them is a result of this amendment.
