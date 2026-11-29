@@ -43,7 +43,11 @@ CPU=(docker run --rm --cpus 4 --user "$(id -u):$(id -g)" --network none -e OMP_N
 
 say() { echo "$(date -u +%FT%TZ) [${ROUND}] $*"; }
 idle() {
-  if docker ps --format '{{.Names}}' | grep -q .; then echo "containers running: $(docker ps --format '{{.Names}}' | tr '\n' ' ')"; return 1; fi
+  # model servers or the gate of any session; CPU-only containers of other sessions (--network none) are allowed
+  if docker ps --format '{{.Names}}' | grep -qE '^vlar-(xvla|pi05|pi05-gate)$'; then echo "model servers running: $(docker ps --format '{{.Names}}' | tr '\n' ' ')"; return 1; fi
+  local c; for c in $(docker ps -q); do
+    [[ "$(docker inspect -f '{{len .HostConfig.DeviceRequests}}' "${c}")" == 0 ]] || { echo "container ${c} uses the GPU"; return 1; }
+  done
   if ss -ltn | grep -qE ':(8777|8778|8779)\b'; then echo "a port in 8777-8779 is in use"; return 1; fi
   if tmux has-session -t vlar-base 2>/dev/null; then echo "tmux session vlar-base exists"; return 1; fi
 }
