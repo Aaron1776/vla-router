@@ -20,7 +20,7 @@ An exploratory learning curve (`docs/notes/2x2-learning-curve.md`) supports this
   - It uses scene identity and a past outcome, which §6 forbids as decider inputs. So it is reported as an upper reference for "knowing where X-VLA fails before", never as a decider.
   - Its measured usage, u_c, sets the level for R2 and R3.
 - **R2, uniform random at u_c.** Each task's escalation rate is R1's escalation rate among offered points on that task.
-- **R3, early-first at u_c.** Escalate at the first N offered decision points of every episode, and never after. N per task = round half up (R2's usage x R2's mean decision points per episode).
+- **R3, early-first at u_c.** Escalate at the first N offered decision points of every episode, and never after. N per task = round half up (u_c, R1's usage on that task, x R2's mean decision points per episode).
 - **R4, uniform random matched to `cascader_hist`.** Per fold, the rate is `cascader_hist`'s round 1 escalation rate among offered points on its test task.
 
 **Conventions.**
@@ -43,7 +43,7 @@ Each uses the exact McNemar test on success (the test K1 to K3 are judged by) an
 
 (4) **Secondary, registered, not corrected.**
 - **Micro-randomized estimate of one call's effect,** on R2 and R4. In each run, every offered decision point escalates independently with a known probability, so at offered points in step third k (steps 0-169, 170-339, 340-519), the difference in final success between points that escalated and points that did not is an unbiased estimate of the excursion effect of one more call, with the random policy continuing after it.
-  - Estimated per run and pooled, with task fixed effects.
+  - Estimated per run with task fixed effects, and pooled over R2 and R4 with run x task fixed effects, since the two runs randomize at different rates on the same task. The task-only pooled version is printed beside it as a check.
   - 95% intervals by an episode-clustered bootstrap (2,000 resamples of episodes within task).
   - It measures the timing effect live, on states that follow earlier escalations, which is what the DAgger round would have measured.
 - **Other comparisons:**
