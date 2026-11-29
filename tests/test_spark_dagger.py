@@ -225,6 +225,19 @@ def test_view_links_every_root_and_refuses_a_key_twice(tmp_path):
         dagger.build_view([str(tmp_path / "a"), str(tmp_path / "a")], str(tmp_path / "w"))
 
 
+def test_view_copies_where_a_link_is_refused_and_keeps_an_identical_copy(tmp_path, monkeypatch):
+    f = tmp_path / "a" / "records" / "runs" / "p" / "j.parquet"
+    f.parent.mkdir(parents=True); f.write_bytes(b"x")
+    def refuse(*a):
+        raise PermissionError("protected hard link")
+    monkeypatch.setattr(dagger.os, "link", refuse)
+    assert dagger.build_view([str(tmp_path / "a")], str(tmp_path / "v"))["copied"] == 1
+    assert dagger.build_view([str(tmp_path / "a")], str(tmp_path / "v"))["kept"] == 1
+    (tmp_path / "v/records/runs/p/j.parquet").write_bytes(b"y")
+    with pytest.raises(SystemExit):
+        dagger.build_view([str(tmp_path / "a")], str(tmp_path / "v"))
+
+
 # ---------------------------------------------------------------- analysis
 
 def test_paired_tests():

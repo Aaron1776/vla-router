@@ -195,9 +195,12 @@ def _folds(text: str) -> list[int]:
 # ---------------------------------------------------------------- records view (stage 4)
 
 def build_view(roots: list[str], out: str) -> dict:
-    """`out/records/<table>/<phase>/<job>.parquet` linked from every root's `records/`. A key in two roots, or an
-    existing different file at a key, stops it before anything is linked; an existing identical link is kept, so a
-    rerun is a no-op."""
+    """`out/records/<table>/<phase>/<job>.parquet` linked from every root's `records/` (copied where the link is
+    refused, e.g. a file a container wrote as another user). A key in two roots, or an existing different file at a
+    key, stops it before anything is linked; an existing identical file is kept, so a rerun is a no-op."""
+    import filecmp
+    import shutil
+    same = lambda a, b: os.path.samefile(a, b) or filecmp.cmp(a, b, shallow=False)  # noqa: E731
     plan: dict[str, Path] = {}
     for root in roots:
         for f in sorted(glob.glob(str(Path(root) / "records" / "*" / "*" / "*.parquet"))):
@@ -209,17 +212,21 @@ def build_view(roots: list[str], out: str) -> dict:
         raise SystemExit(f"no records under {roots}")
     for key, src in plan.items():
         dst = Path(out) / key
-        if dst.exists() and not os.path.samefile(dst, src):
+        if dst.exists() and not same(dst, src):
             raise SystemExit(f"{dst} exists and is not {src}")
-    n = {"linked": 0, "kept": 0}
+    n = {"linked": 0, "copied": 0, "kept": 0}
     for key, src in plan.items():
         dst = Path(out) / key
         if dst.exists():
             n["kept"] += 1
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
-        os.link(src, dst)
-        n["linked"] += 1
+        try:
+            os.link(src, dst)
+            n["linked"] += 1
+        except PermissionError:
+            shutil.copy2(src, dst)
+            n["copied"] += 1
     counts: dict[str, int] = {}
     for key in plan:
         t, ph = key.split("/")[1:3]
