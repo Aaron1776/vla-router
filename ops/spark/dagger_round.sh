@@ -39,7 +39,7 @@ CPU=(docker run --rm --user "$(id -u):$(id -g)" --network none -e OMP_NUM_THREAD
      -v "${VLAR_SPARK_ROOT}:${VLAR_SPARK_ROOT}" -v "${SEALED}:${SEALED}:ro" -v "${HANDOFF}:/data:ro"
      -v "${V}/spark/var/phase0/eval:${V}/spark/var/phase0/eval:ro"
      -v "${VLAR_SPARK_VLAR_TRAIN}:/opt/vla-router/src/vlar_train:ro" -v "${REPO}/ops/spark:/spark:ro"
-     -e PYTHONPATH=/spark -w /tmp "${IMG}")
+     -e PYTHONPATH=/spark:/opt/vla-router/src -w /tmp "${IMG}")
 
 say() { echo "$(date -u +%FT%TZ) [${ROUND}] $*"; }
 idle() {
