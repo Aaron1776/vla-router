@@ -156,3 +156,39 @@ Reading [A]:
 - Three exploratory live evaluations were run (small cascader_hist, full router_hist, full cascader_hist), with
   several comparisons each and no multiplicity correction. The one result above X-VLA alone (p 0.013 McNemar;
   task sign-flip 0.0625) should be reported as exploratory, single-seed, and outside the pre-registered plan.
+
+## X2 baseline and the training-seed replicate (2026-11-30, exploratory)
+
+Procedure check [V]: the seed script at base 0 reproduces the full round's `train_with` (the 428 decider) and round
+1 exactly in all 10 folds, so the base-1 decider is the registered procedure with only the training seed changed.
+
+X2 (the port session's run: random escalation matched per task to the base-0 cascader_hist's live rates; scored here
+with `score_eval.py` under its own profile; 500 episodes, 419 within the limit, π0.5 share 0.2015, 0 disagreements
+with the run rows) against the base-0 DAgger cascader_hist, paired [V]:
+- 428 vs 419, +0.018 [-0.012, +0.048], discordant 37/28, McNemar p 0.32, sign-flip p 0.53; 8 tasks +0.003 (p 1);
+  tasks 4 and 8 +0.080 [+0.020, +0.150], p 0.039 (all task 8).
+- Round 1 cascader_hist vs X2: 379 vs 419, -0.080 [-0.116, -0.044], p 7.9e-5.
+
+Seed replicate (base 1), live 18:56:31-21:39:54Z (9,803 s), 500 episodes, 0 transport retries [V]:
+- base 1 vs base 0: 428 vs 428, +0.000 [-0.030, +0.028], discordant 28/28, p 1.
+- base 1 vs X-VLA within the limit: 428 vs 408, +0.040 [+0.008, +0.074], discordant 48/28, McNemar p 0.029,
+  sign-flip p 0.12 (base 0: +0.040, p 0.013, sign-flip 0.0625).
+- base 1 vs round 1: 428 vs 379, +0.098 [+0.064, +0.132], discordant 72/23, p 4.8e-7, sign-flip p 0.033.
+- Usage, base 1 vs base 0: π0.5 share 0.270 vs 0.202, time-limit endings 59 vs 57. Per task (successes / cuts /
+  π0.5 share / λ): t0 40/2/.35/.005 vs 37/2/.18/.014; t1 41/9/.92/-.047 vs 39/11/.91/-.007; t2 47/3/.16/.026 vs
+  46/4/.28/.009; t3 47/3/0/.107 vs 47/3/0/.126; t4 38/12/.38/.048 vs 34/16/0/never; t5 44/6/.01/.057 vs
+  47/3/.23/.011; t6 36/14/.07/.162 vs 37/13/.03/.215; t7 46/4/.32/.074 vs 46/4/.36/.027; t8 43/2/.14/.039 vs
+  46/0/.07/.071; t9 46/4/.40/.034 vs 49/1/.14/.039.
+
+Reading [A]:
+- The 428 replicates under a second training seed (same total, discordant pairs balanced), although per-task
+  escalation volumes differ a lot between the two seeds (fold 4 escalates in one and not the other). The DAgger
+  retraining's live gain over round 1 (+0.098 both seeds) and over X-VLA alone (+0.040 both seeds; McNemar
+  p 0.013 and 0.029, task sign-flip p 0.06 and 0.12) is therefore not a single-seed accident.
+- What it is not: better targeting. Random escalation at the base-0 decider's per-task rates (X2) reaches 419,
+  within +0.018 of it, and offline the benefit ranking does not improve. The most economical account is that the
+  retrained deciders escalate less, and in particular stop the heavy escalation that round 1's folds did on tasks
+  where π0.5 time cost cut episodes (round 1 task 2: 25 cuts, π0.5 share 0.56; after DAgger 3-4 cuts).
+- Limits: exploratory and outside the pre-registered plan; several live comparisons with no multiplicity
+  correction; the task-level sign-flip test, which treats tasks as the units, is not significant for either seed
+  against X-VLA.
