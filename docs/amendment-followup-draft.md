@@ -6,7 +6,9 @@ This was written **after** amendment 78's offline results and part of its live r
 
 [next number]. §10, §17 amendments 55, 61, 63, 65, 78 (the user, 2026-11-28).
 
-(1) **No DAgger round.** The DAgger round (amendments 61, 65) and the post-DAgger evaluation are not run. Amendment 78's live round 1 (the four 2 x 2 deciders at their validation λ, 2,000 episodes) is the evaluation of the learned deciders.
+(1) **DAgger dropped from the registered plan (2026-11-27), then run as exploratory.** The DAgger round (amendments 61, 65) and the post-DAgger evaluation are removed from the registered plan. Amendment 78's live round 1 (the four 2 x 2 deciders at their validation λ, 2,000 episodes) is the registered evaluation of the learned deciders.
+
+DAgger was later run anyway, as exploratory work: first a small round (`cascader_hist`), then a full round (`router_hist` and `cascader_hist`, as §9). The full round matches §9, but it stays exploratory, because it was decided after the small round's result.
 
 Reasons:
 - the time left before the deadline (Dec 2);
