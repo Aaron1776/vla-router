@@ -115,3 +115,44 @@ it reproduces, its live result is round 1's (already run). If router_hist's does
 before its evaluation counts.
 Comparison: each decider against its own round 1 live result and X-VLA alone within the limit, as in the small
 round. Also (descriptive) the full-round cascader_hist against the small-round cascader_hist.
+
+## Full round (2026-11-29/30)
+
+Stage times [V]: collection (router_hist, even inits) 23:46-04:18Z, 16,321 s; sampling 9 s; labels 04:18-06:08Z,
+6,601 s; training 376 s; evaluation 06:14-11:07Z, 17,541 s (1,000 episodes, 0 transport retries); analysis 3 s.
+About 11.3 h of GPU. Collection: 221/250 succeeded, all 29 failures time-limit cuts, 6,525 points, π0.5 32.0% of
+steps. Raw labels: 40 of 320 points with b2 - b1 >= 1/3 (failed parents 35/189, successful 5/131).
+Training: 2,030 points (1,390 Phase 1 + 640 DAgger). Both "without" versions reproduce round 1 exactly in all
+10 folds [V], so the "with" versions were evaluated, as declared before any result.
+
+Offline seed checks (with minus without, same seeds, registered held-out rows, seed bases 0-4) [V]:
+- router_hist gain at 10%: -0.0036, +0.0015, -0.0008, -0.0047, +0.0014; at 20%: +0.0081, +0.0043, +0.0055,
+  -0.0010, +0.0038; failure AUROC flips sign.
+- cascader_hist gain at 10%: +0.0048, +0.0031, -0.0009, +0.0006, -0.0018; at 20%: +0.0012, +0.0018, +0.0041,
+  -0.0015, +0.0006; failure AUROC flips sign.
+No consistent offline change in benefit ranking; router_hist at 20% leans positive (4 of 5), exploratory.
+
+Live, paired on the same 500 eval-seed pairs (exploratory, one training seed per decider) [V]:
+- cascader_hist after DAgger vs round 1: 428 vs 379, +0.098 [+0.066, +0.132], McNemar p 8.4e-8, sign-flip
+  p 0.051; 8 tasks +0.098; tasks 4 and 8 +0.100 (p 0.006).
+- cascader_hist after DAgger vs X-VLA within limit: 428 vs 408, +0.040 [+0.010, +0.070], discordant 40/20,
+  McNemar p 0.013, sign-flip p 0.0625.
+- router_hist after DAgger vs round 1: 404 vs 392, +0.024 [-0.012, +0.062], p 0.25; vs X-VLA: 404 vs 408,
+  -0.008, p 0.76.
+- Usage: cascader_hist π0.5 share 0.202 (round 1 0.300), time-limit endings 57 (110); router_hist 0.219 (0.291),
+  78 (94).
+- Per task, cascader_hist full vs round 1 (successes / cuts / π0.5 share): t0 37/2/.18 vs 32/8/.44; t1 39/11/.91 vs
+  46/4/.43; t2 46/4/.28 vs 25/25/.56; t3 47/3/.00 vs 46/4/.05; t4 34/16/0 vs 34/16/0 (never escalates in both);
+  t5 47/3/.23 vs 43/7/.05; t6 37/13/.03 vs 30/20/.25; t7 46/4/.36 vs 43/7/.42; t8 46/0/.07 vs 36/13/.40;
+  t9 49/1/.14 vs 44/6/.33.
+
+Reading [A]:
+- The live gain comes with less π0.5 use and far fewer time-limit cuts, concentrated in a few tasks (2, 8, 9, 0),
+  with one task worse (1, where the fold escalates 91% of steps). λ moves strongly between versions (fold 6
+  0.051 -> 0.215).
+- Offline, the same retraining shows no consistent change in benefit ranking across training seeds. So the live
+  gain most plausibly comes from changed escalation volume per task (λ and calibration), not better targeting.
+  That is a hypothesis; a live seed replicate would test it, and none was run.
+- Three exploratory live evaluations were run (small cascader_hist, full router_hist, full cascader_hist), with
+  several comparisons each and no multiplicity correction. The one result above X-VLA alone (p 0.013 McNemar;
+  task sign-flip 0.0625) should be reported as exploratory, single-seed, and outside the pre-registered plan.
