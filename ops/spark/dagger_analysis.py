@@ -89,15 +89,22 @@ def decider_rows(root: str | Path, tag: str, folds=range(10)) -> dict:
     return rows
 
 
-def xvla_rows(d: str | Path) -> dict:
-    sc = json.loads((Path(d) / "score.json").read_text())
+def xvla_rows(d: str | Path, score: str | Path | None = None) -> dict:
+    """A run scored offline (`score_eval.py`: X-VLA alone, a scripted baseline): success within the time limit, and
+    the usage columns. An episode whose clock passed its limit counts as a time-limit ending (`end` "time_limit"),
+    the counterpart of a live cut; it ran on uncut."""
+    sc = json.loads(Path(score or Path(d) / "score.json").read_text())
     det = {r["run_id"]: r for r in sc["episodes_detail"]}
     rows = {}
     for x in result_lines(d):
         r = x["run"]
         k = (int(r["task_id"]), int(r["init_idx"]))
-        rows[k] = {"seed": int(r["rollout_seed"]), "scene": int(r["scene_seed"]),
-                   "success": bool(det[x["run_id"]]["within_limit"])}
+        e = det[x["run_id"]]
+        decs = x.get("decisions") or []
+        rows[k] = {"seed": int(r["rollout_seed"]), "scene": int(r["scene_seed"]), "success": bool(e["within_limit"]),
+                   "end": "time_limit" if float(e["time_s"]) > float(e["limit_s"]) else e["end_reason"],
+                   "steps": int(e["steps"]), "pi05_steps": int(e.get("pi05_steps") or 0),
+                   "esc": sum(c.get("choice") == "escalate" for c in decs), "dec": len(decs)}
     return rows
 
 
@@ -112,7 +119,8 @@ def usage(rows: dict, tasks) -> dict:
 def cmd_live(a) -> dict:
     post = decider_rows(a.post, a.post_tag)
     r1 = decider_rows(a.r1, a.r1_tag)
-    xv = xvla_rows(a.xvla)
+    xv = xvla_rows(a.xvla, a.xvla_score)
+    PN, RN, BN = a.post_name, a.r1_name, a.base_name
     keys = sorted(post)
     if not (set(keys) == set(r1) == set(xv)) or len(keys) != 500:
         raise SystemExit(f"pairs: post {len(post)}, round 1 {len(r1)}, X-VLA {len(xv)}; all must be the same 500")
@@ -122,22 +130,24 @@ def cmd_live(a) -> dict:
         raise SystemExit(f"{len(bad)} pairs differ in rollout or scene seed, e.g. {bad[0]}")
     if not all(post[k]["time_limit"] and r1[k]["time_limit"] for k in keys):
         raise SystemExit("every decider episode must have run with the live time limit")
+    if a.post == a.r1 and a.post_tag == a.r1_tag:
+        raise SystemExit("the two decider arms are the same run")
     S = lambda rows: {k: v["success"] for k, v in rows.items()}  # noqa: E731
     res = {"decider": a.decider, "post_tag": a.post_tag, "r1_tag": a.r1_tag, "pairs": len(keys),
            "seed_check": "one rollout seed and one scene seed per pair across the three arms", "comparisons": {},
            "usage": {}}
-    lines = [f"DAgger round, live: {a.decider} after DAgger ({a.post_tag}) against round 1 ({a.r1_tag}) and X-VLA alone",
+    lines = [f"DAgger round, live (exploratory): {PN} ({a.post_tag}) against {RN} ({a.r1_tag}) and {BN} ({a.xvla})",
              "A minus B | tasks | n | A succ | B succ | b (A only) | c (B only) | McNemar p | diff [95% CI] | sign-flip p | per-task diff"]
-    for i, (la, A, lb, B) in enumerate((("post", S(post), "round1", S(r1)), ("post", S(post), "xvla_within", S(xv)),
-                                        ("round1", S(r1), "xvla_within", S(xv)))):
+    for i, (la, A, lb, B) in enumerate(((PN, S(post), RN, S(r1)), (PN, S(post), BN, S(xv)), (RN, S(r1), BN, S(xv)))):
         for j, (sn, ts) in enumerate(SETS):
             r = compare(A, B, ts, 20261129 + 100 * i + j)
             res["comparisons"][f"{la} - {lb} | {sn}"] = r
             lines.append(f"{la} - {lb} | {sn} | {r['n']} | {r['a']} | {r['b_']} | {r['b']} | {r['c']} | "
                          f"{r['mcnemar_p']:.4g} | {r['diff']:+.3f} [{r['ci'][0]:+.3f}, {r['ci'][1]:+.3f}] | "
                          f"{r['signflip_p']:.4g} | {r['per_task_diff']}")
-    lines.append("usage | tasks | success | π0.5 share of steps | escalations per decision | time-limit endings")
-    for name, rows in (("post", post), ("round1", r1)):
+    lines.append("usage | tasks | success | π0.5 share of steps | escalations per decision | time-limit endings "
+                 "(offline-scored arm: episodes past the limit)")
+    for name, rows in ((PN, post), (RN, r1), (BN, xv)):
         for sn, ts in SETS:
             u = usage(rows, ts)
             res["usage"][f"{name} | {sn}"] = u
@@ -265,6 +275,9 @@ def main():
     lv = sub.add_parser("live")
     for k in ("--post", "--post-tag", "--r1", "--r1-tag", "--xvla", "--decider", "--out"):
         lv.add_argument(k, required=True)
+    lv.add_argument("--xvla-score", default=None, help="the offline-scored arm's score file (default <xvla>/score.json)")
+    lv.add_argument("--post-name", default="post"); lv.add_argument("--r1-name", default="round1")
+    lv.add_argument("--base-name", default="xvla_within")
     of = sub.add_parser("offline")
     of.add_argument("--with", required=True); of.add_argument("--without", default=None)
     of.add_argument("--r1", required=True); of.add_argument("--decider", required=True); of.add_argument("--out", required=True)

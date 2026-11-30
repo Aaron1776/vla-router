@@ -279,3 +279,46 @@ def test_offline_benefit_on_the_registered_rows(tmp_path):
     for m, v in res["with_minus_r1"].items():           # same predictions on the registered rows: no difference
         assert v["value"] == 0 or (v["value"] != v["value"]), m
     assert all(t["dagger_points"] == 5 and t["registered_points"] == 30 for t in res["per_task"])
+
+
+def fake_live(root: Path, tag: str, succ, esc=1):
+    for f in range(10):
+        d = root / f"eval_decider_{tag}_f{f}"
+        d.mkdir(parents=True)
+        with open(d / f"eval_decider_{tag}_f{f}-results-0.jsonl", "w") as fh:
+            for i in range(50):
+                ok = succ(f, i)
+                fh.write(json.dumps({"run": {"task_id": f, "init_idx": i, "rollout_seed": 7000000 + 100 * f + i,
+                                             "scene_seed": 142 + i, "success": ok, "end_reason": "success" if ok else "time_limit",
+                                             "steps": 200, "pi05_steps": 20 * esc, "time_limit": True},
+                                     "decisions": [{"choice": "escalate"}] * esc + [{"choice": "local"}] * 4}) + "\n")
+
+
+def test_live_analysis_with_an_offline_scored_baseline(tmp_path):
+    fake_live(tmp_path / "post", "p", lambda f, i: i % 5 != 0)
+    fake_live(tmp_path / "r1", "r", lambda f, i: i % 4 != 0, esc=2)
+    b = tmp_path / "x2"; b.mkdir()
+    det = []
+    with open(b / "eval_random_X2-results-0.jsonl", "w") as fh:
+        for f in range(10):
+            for i in range(50):
+                rid = f"eval_random_X2/t{f}/i{i}"
+                fh.write(json.dumps({"run_id": rid, "run": {"task_id": f, "init_idx": i, "rollout_seed": 7000000 + 100 * f + i,
+                                                            "scene_seed": 142 + i},
+                                     "decisions": [{"choice": "escalate"}, {"choice": "local"}]}) + "\n")
+                det.append({"run_id": rid, "within_limit": i % 3 != 0, "time_s": 40.0 if i == 7 else 10.0, "limit_s": 30.0,
+                            "end_reason": "success", "steps": 100, "pi05_steps": 10})
+    (tmp_path / "score.json").write_text(json.dumps({"episodes_detail": det}))
+    a = Namespace(post=str(tmp_path / "post"), post_tag="p", r1=str(tmp_path / "r1"), r1_tag="r", xvla=str(b),
+                  xvla_score=str(tmp_path / "score.json"), decider="cascader_hist", post_name="base1", r1_name="base0",
+                  base_name="X2")
+    res = DA.cmd_live(a)
+    c = res["comparisons"]["base1 - X2 | all 10"]
+    assert c["a"] == 400 and c["b_"] == 330 and c["n"] == 500
+    u = res["usage"]["X2 | all 10"]
+    assert u["success"] == 330 and u["time_limit_endings"] == 10 and abs(u["pi05_share_of_steps"] - 0.1) < 1e-12
+    assert abs(u["escalations_per_decision"] - 0.5) < 1e-12
+    assert res["usage"]["base0 | all 10"]["escalations_per_decision"] == 2 / 6
+    a.r1, a.r1_tag = a.post, a.post_tag
+    with pytest.raises(SystemExit):
+        DA.cmd_live(a)
