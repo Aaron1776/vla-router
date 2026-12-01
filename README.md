@@ -191,18 +191,52 @@ Measured on the Spark:
 | DAgger small round (collect 250 episodes, label 320 points, retrain, evaluate 500) | about 9.1 h | `docs/notes/dagger-round.md` |
 | DAgger full round (added to the small one; evaluates 1,000) | about 11.3 h | `docs/notes/dagger-round.md` |
 | Retraining the 2 x 2 with 5 seeds on 2,030 points, CPU | 376 s | `docs/notes/dagger-round.md` |
-| Live round 1 in total (2,000 episodes); π0.5 alone; X1 and X2 | **TBD** (section 8) | |
 
-The concept document estimated 85 GPU-hours for its original plan (`docs/CONCEPT.md` §3). The total actually used
-on the Spark is **TBD** (section 8): the rows above that are known sum to about 40 hours, without live round 1.
+Wall hours of GPU work on the Spark, summed from the step histories (computed; step wall time with the model
+servers up, not utilisation):
+
+| Campaign | Hours |
+| --- | --- |
+| Phase 0 reproduction | 9.36 |
+| Golden set | 0.39 |
+| X-VLA alone | 0.64 |
+| π0.5 alone | 3.27 |
+| Live round 1 (2,000 episodes) | 14.28 |
+| R1 to R4 | 8.49 |
+| X1 | 1.59 |
+| X2 | 2.32 |
+| DAgger (smoke 0.46, small 8.99, full 11.24, seed replicate 2.72) | 23.41 |
+| **Total** | **63.76** |
+
+Smoke tests, checks and dry runs add 2.99 h, for 66.74 h. Work outside the step runner (image builds, the signal
+and intent studies, debugging sessions) is not logged. The concept document estimated 85 GPU-hours for its
+original plan (`docs/CONCEPT.md` §3), a different design, so the two totals are close but not a like-for-like
+check; 23.41 h of the total is exploratory DAgger work the plan did not contain.
 
 **Cost per decision.** The clock charges the L4's calibrated latencies, not the Spark's, so results do not depend
-on which machine ran them (A13). From the frozen calibration: X-VLA costs 0.702 s per 30 actions, about 0.023 s of
-model time per control step; π0.5 costs 0.716 s per 10 actions, about 0.072 s per step, before any network time
-(our arithmetic from the calibration file). The mean network time per request and each profile's average charge
-per decision point are a planned analysis (amendment 63 (3c)): **TBD** (section 8). The cost that decided the
-results is the time limit: the episodes that the limit cut carried about 16 to 17 π0.5 calls each, the successes 1
-to 8 (exploratory, `docs/results-2026-11-29.md`).
+on which machine ran them (A13). From the frozen calibration `b80124b2` and round 1's event logs (analysis 63 (3c),
+computed by `clock_charges.py` in the sealed folder on the Spark):
+
+| Charge | Simulated seconds |
+| --- | --- |
+| X-VLA call, 30 actions | 0.702 |
+| One π0.5 request, mean | 0.890 = inference 0.716 + network 0.174 |
+| of which network | upload 0.009, round trip 0.074, download 0.001, timeouts and backoff 0.091 |
+| Decider overhead per offered point, chunk start or mid chunk: `router`, `cascader_nospread` | 0 or 0.141; mean 0.069 |
+| the same for `cascader_chunkspread` (not run live) | 0.847 or 0.141; mean 0.499 |
+| the same for `cascader_full` (not run live) | 0.847 or 1.549; mean 1.193 |
+
+- The π0.5 request has a median of about 0.79 s and a maximum of 3.4 s (an abandoned request). Of 15,543 requests
+  in round 1, 1,176 attempts failed and 8 escalations were abandoned. Half of the mean network cost is waiting on
+  failed attempts.
+- The means per offered point use round 1's mix of chunk and mid points, not the base rollouts' mix that the
+  amendment named.
+- Our arithmetic from these: 10 steps cost about 0.83 s when X-VLA drives an uninterrupted chunk under the router
+  profile ((1.5 + 0.702 + 2 x 0.141) / 3), and about 1.39 s when π0.5 drives them (0.5 + 0.890). So each
+  escalation adds roughly 0.56 s against per-task limits of 30 s to 62 s, and more when it forces X-VLA to
+  re-plan afterwards.
+- The cost that decided the results is that limit: the episodes it cut carried about 16 to 17 π0.5 calls each,
+  the successes 1 to 8 (exploratory, `docs/results-2026-11-29.md`).
 
 ## 4. How we know whether it worked
 
@@ -329,25 +363,42 @@ section 3). The
 registered interval holds the trained models fixed, so it does not include this spread. We report the verdict as
 logged and do not read it as evidence that X-VLA's information hurts.
 
-| Variant | Gain at 10% escalation | Benefit AUROC |
-| --- | --- | --- |
-| `router` | -0.0034 | 0.497 |
-| `router_hist` | +0.0043 | 0.498 |
-| `cascader_nospread` | +0.0041 | 0.483 |
-| `cascader_hist` | -0.0026 | 0.502 |
-| Random escalation at 10% | +0.0026 | 0.5 |
+Per variant, with 95% intervals (registered; read from `benefit.txt` in the sealed analysis folder on the Spark (`$SPARK_WORK/vlar-data/sealed/benefit/`)):
 
-Gains are registered quantities; the per-variant values and the benefit AUROC (the weighted AUROC of the escalation
-score for "b2 beat b1", mean over tasks) are as recomputed in `docs/notes/2x2-second-opinion.md` §1.3, which
-checked the primary against the registered output. Scores shuffled within task give a gain of +0.0028 with standard
-deviation 0.0034, so all four gains are inside chance (exploratory).
+| Variant | Gain at 10% | Gain at 20% | Gain at chosen λ | Escalation rate at λ | Failure AUROC |
+| --- | --- | --- | --- | --- | --- |
+| `router` | -0.0034 [-0.0162, +0.0068] | -0.0007 [-0.0141, +0.0116] | -0.0024 [-0.0172, +0.0111] | 0.357 [0.320, 0.394] | 0.620 [0.554, 0.747] |
+| `router_hist` | +0.0043 [+0.0009, +0.0083] | -0.0039 [-0.0175, +0.0077] | +0.0021 [-0.0112, +0.0137] | 0.332 [0.297, 0.365] | 0.609 [0.539, 0.744] |
+| `cascader_nospread` | +0.0041 [-0.0020, +0.0108] | -0.0006 [-0.0139, +0.0114] | +0.0043 [-0.0069, +0.0138] | 0.232 [0.204, 0.261] | 0.609 [0.542, 0.747] |
+| `cascader_hist` | -0.0026 [-0.0117, +0.0048] | +0.0000 [-0.0133, +0.0121] | +0.0044 [-0.0088, +0.0160] | 0.313 [0.274, 0.354] | 0.646 [0.575, 0.772] |
 
-| Contrast, gain at 10% | Value |
-| --- | --- |
-| **Primary: X-VLA information given memory** (`cascader_hist` - `router_hist`) | **-0.0069 [-0.0159, -0.0003], "reversed"** |
-| Memory (`router_hist` - `router`) | +0.0077 (difference of the rows above); interval **TBD** |
-| X-VLA information without memory (`cascader_nospread` - `router`) | +0.0075 (same); interval **TBD** |
-| Other registered summaries of the primary | at 20%: +0.0040 [-0.0008, +0.0096]; at the chosen λ: +0.0022; failure AUROC: +0.037 |
+The same gains minus random escalation at the same rate (registered, same file):
+
+| Variant | Excess at 10% | Excess at 20% | Excess at chosen λ |
+| --- | --- | --- | --- |
+| `router` | -0.0060 [-0.0161, +0.0034] | -0.0059 [-0.0161, +0.0040] | -0.0122 [-0.0210, -0.0034] |
+| `router_hist` | +0.0016 [-0.0018, +0.0055] | -0.0092 [-0.0187, +0.0008] | -0.0094 [-0.0189, -0.0013] |
+| `cascader_nospread` | +0.0015 [-0.0037, +0.0073] | -0.0058 [-0.0161, +0.0040] | -0.0037 [-0.0102, +0.0015] |
+| `cascader_hist` | -0.0052 [-0.0124, +0.0014] | -0.0052 [-0.0152, +0.0046] | -0.0066 [-0.0161, +0.0019] |
+
+No variant's excess over random is above zero at any of the three operating points, and two are below it at the
+chosen λ. The benefit AUROC (the weighted AUROC of the escalation score for "b2 beat b1", mean over tasks) is
+0.497, 0.498, 0.483 and 0.502 in the same order, as recomputed in `docs/notes/2x2-second-opinion.md` §1.3
+(exploratory recomputation of a registered quantity). The deciders do predict failure weakly (failure AUROC 0.61
+to 0.65); they do not predict where a call helps.
+
+Contrasts (registered, same file):
+
+| Contrast | Gain at 10% | Gain at 20% | Gain at chosen λ | Escalation rate at λ |
+| --- | --- | --- | --- | --- |
+| **Primary: X-VLA information given memory** (`cascader_hist` - `router_hist`) | **-0.0069 [-0.0159, -0.0003], "reversed"** | +0.0040 [-0.0008, +0.0096] | +0.0022 [-0.0072, +0.0118] | -0.0185 [-0.0548, +0.0173] |
+| Memory (`router_hist` - `router`) | +0.0076 [-0.0012, +0.0196] | -0.0032 [-0.0087, +0.0013] | +0.0046 [-0.0062, +0.0153] | -0.0253 [-0.0611, +0.0093] |
+| X-VLA information without memory (`cascader_nospread` - `router`) | +0.0075 [-0.0014, +0.0198] | +0.0001 [-0.0034, +0.0036] | +0.0067 [-0.0007, +0.0165] | -0.1251 [-0.1581, -0.0889] |
+| Interaction | -0.0144 [-0.0303, -0.0015] | +0.0038 [-0.0027, +0.0109] | -0.0044 [-0.0221, +0.0095] | +0.1066 [+0.0571, +0.1576] |
+
+The report holds 64 intervals. Only the primary is confirmatory; the rest are secondary and uncorrected, as the
+amendment states, so the few that exclude zero (for example `router_hist`'s gain at 10%, whose excess over random
+includes zero) are not findings.
 
 Exploratory checks (`docs/notes/`): the primary rests on about five heavily weighted test points in tasks 4 and 5,
 and dropping one episode moves its interval across zero; the learning curve of the registered MLPs is flat from 272
@@ -544,12 +595,19 @@ REPRO_PHASE=pi05_parity ops/spark/run.sh 620
 REPRO_PHASE=base ops/spark/run.sh 620
 ```
 
-Train the four variants and run the pre-registered analysis (CPU only):
+Train and run the pre-registered analysis, as the registered run did (image `vlar-sim:9b8d076`, CPU-only
+containers with no network):
 
 ```bash
-python -m vlar_train --records <records folder> --label-map <label map> --variants 2x2 --out <training output>
-python -m vlar_train.benefit --out <training output>
+python -m vlar_train --variants 2x2 --records <records view without the pilot phase> --label-map <phase1a, phase1b and phase1f labels.json> --inclusion <final-tier-inclusion.json> --deciders router,cascader_nospread,cascader_chunkspread,cascader_full,router_hist,cascader_hist --seeds 5 --folds 0-9 --out <train>
 ```
+
+```bash
+python -m vlar_train.benefit --out <train> --report <benefit>
+```
+
+The all-task collectors for DAgger come from the same entry point:
+`python -m vlar_train --variants 2x2 --collectors <train> --records ... --label-map ... --inclusion ... --out <collectors>`.
 
 A dry run on synthetic points, with no data: `python -m vlar_train --synthetic --variants 2x2 --out <folder>`.
 
@@ -560,13 +618,18 @@ ops/spark/run.sh 650                          # smoke test: servers, gate, a few
 EVAL_METHOD=xvla_only ops/spark/run.sh 640    # X-VLA alone, 500 episodes
 ```
 
-The other methods (`pi05_only`, `random`, `decider` and the scripted rules R1 to R4) are planned and run with
-`ops/spark/evaluate.py`; live round 1 and the baselines went through the sealed runner steps 680 and 690
-(`docs/amendment-followup-draft.md`, item 2). The DAgger rounds are driven by
-`ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`). The exact command lines of the registered
-training run (with its several label maps and the inclusion file), of steps 680 and 690, and of the analyses are
-**TBD** here (section 8): they are recorded in each run's provenance on the Spark and were not copied into the
-documents this README was written from.
+Live round 1 (from `spark-eval` at `f511961`): `ops/spark/run.sh 010 020` once, then for each fold f in 0 to 9 and
+each decider d in `router`, `router_hist`, `cascader_nospread`, `cascader_hist`, with `VLAR_SPARK_ROOT` and
+`VLAR_SPARK_VLAR_TRAIN` set:
+
+```bash
+EVAL_METHOD=decider EVAL_TAG=${d}_f${f} EVAL_SHARDS=8 EVAL_ARGS="--decider-dir <train>/fold${f}/${d} --tasks ${f} --inits 0-49 --min-members 5" ops/spark/run.sh 680
+```
+
+A failed invocation was rerun with the identical command. The scripted baselines R1 to R4, X1 and X2 are planned
+with `ops/spark/evaluate.py` and run through step 690 (`docs/amendment-followup-draft.md`, item 2); their exact
+command lines are in each run's provenance on the Spark and are not reproduced here. The DAgger rounds are driven
+by `ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`).
 
 **Data availability.** **TBD** (section 8). The Phase 1 records (snapshots, features, labels) and the Spark's
 evaluation records are not in the repository. The small per-episode result files for Phase 0 on both machines are
@@ -594,11 +657,9 @@ in `References/`.
 
 | Item | What is needed |
 | --- | --- |
-| Intervals for the memory and no-memory contrasts, the interaction, and the per-variant gains at 20% and at λ (5.1) | Copy from the registered `benefit.txt` in the sealed analysis folder on the Spark |
-| Mean network time per π0.5 request and each profile's charge per decision point (section 3) | Run analysis 63 (3c) on the event logs |
-| Total Spark hours, including live round 1 | Sum the step durations in the Spark's run history |
 | Final cloud spend and VM hours | Miguel's ledger |
-| Exact command lines of the registered training, the sealed steps and the analyses (section 6) | Copy from the run provenance |
+| Exact command lines of the baseline runs R1 to R4, X1, X2 (section 6) | Copy from the run provenance on the Spark, if wanted |
+| Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Rerun `clock_charges.py` on the base event logs; the round 1 mix is reported instead |
 | Data availability | Agree with Miguel how the records are shared |
 | Merge of the branches into `main` | Miguel's agreement |
 | Poster size | Ask the instructors (`docs/poster-outline.md`) |

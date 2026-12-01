@@ -92,10 +92,10 @@ The centre column gets about 40% of the width.
   call, decider overhead, network. Bars: X-VLA with no decider; `router` and `cascader_nospread` (same bar);
   `cascader_full`; one π0.5 call.
 - **Caption:** "Simulated time per 10 steps, from latencies calibrated on the L4 (X-VLA call 0.702 s per 30
-  actions, encoder-only call 0.141 s, 5 samples 1.549 s, π0.5 0.716 s plus network: **TBD** s)."
+  actions, encoder-only call 0.141 s, 5 samples 1.549 s, π0.5 0.716 s plus 0.174 s of network on average). Ten steps cost about 0.83 s with X-VLA and 1.39 s with π0.5."
 - **Callout:** the sampling cascader was dropped after the pilot: 0 of 59 failed-episode points were worth
   escalating under its charges (S21).
-- First to cut if space is short; the network term is still TBD.
+- First to cut if space is short.
 
 ### 5. Registered answer: no decider learned when to escalate (figure F5, table T5)
 
@@ -190,8 +190,8 @@ The centre column gets about 40% of the width.
   the measurement); AUROC below 0.65 (design study 0.63 to 0.70 for failure; benefit AUROC 0.48 to 0.50 on the
   real labels, so the negative is the finding); the pilot's label stop (fired, led to the re-plan); the Spark
   reproduction criteria (passed); DAgger no-go on Nov 27 (then run as exploratory).
-- **Compute:** one cloud L4 within a $50 credit (final spend **TBD**); one DGX Spark (about 40 hours known,
-  total **TBD**); 500 X-VLA episodes take 37 minutes there with 8 workers (V53).
+- **Compute:** one cloud L4 within a $50 credit (final spend **TBD**); one DGX Spark, 63.76 wall hours of logged GPU
+  work, 23.41 of them exploratory DAgger (the concept document estimated 85 GPU-hours for its original plan); 500 X-VLA episodes take 37 minutes there with 8 workers (V53).
 - **Reproduce:** repository, branch names and the three commands (reproduction, training with the 2 x 2, benefit
   analysis).
 
@@ -201,7 +201,7 @@ The centre column gets about 40% of the width.
 | --- | --- | --- | --- |
 | F1 | System diagram | None; drawn by hand | Yes |
 | F2 | Phase 0 per-task successes, three settings | `References/spark-phase0/tables/base-per-task.csv` and `pi05-parity-per-task.csv` | Yes |
-| F3 | Simulated time per 10-step segment by profile | The frozen calibration, the profile definitions in `src/vlar_harness/configs/harness-v1.yaml`, and the mean network time per π0.5 request from the event logs (analysis 63 (3c)) | Calibration yes; network mean **TBD** |
+| F3 | Simulated time per 10-step segment by profile | The frozen calibration, the profile definitions in `src/vlar_harness/configs/harness-v1.yaml`, and the mean network time per π0.5 request from the event logs (analysis 63 (3c)) | Yes: `README.md` section 3 (charges table) |
 | F5 | Benefit AUROC bars and the seed spread of the primary | Four AUROC values (`docs/notes/2x2-second-opinion.md` §1.3); the ten seed-set values of the primary (`docs/notes/2x2-learning-curve.md`, section 3) | Yes |
 | F6 | Success against π0.5 usage | Success, π0.5 share, no-limit success per method (`docs/results-2026-11-29.md`); intervals from per-episode outcomes on the Spark | Point values yes (`README.md` section 5); paired intervals need the per-episode outcome files from the Spark, a figure-script item |
 | F7 | With and without the limit, R1 to R4 and π0.5 alone | `docs/results-2026-11-29.md`, baselines table | Yes |
@@ -213,8 +213,8 @@ The centre column gets about 40% of the width.
 | Backup | Per-task success and time-limit endings, round 1 against post-DAgger `cascader_hist` | The per-task line in `docs/notes/dagger-round.md` | Yes |
 
 Dropped from the earlier outline: benefit curves (all four are at chance, so the AUROC bars say it in less space)
-and the forest plot of contrasts (the secondary intervals are not in the repository, and the primary is quoted
-verbatim instead). Either can return as a backup figure if `benefit.json` is copied from the Spark.
+and the forest plot of contrasts (the primary is quoted verbatim instead). The forest plot can return as a backup figure from the contrast
+table in `README.md` 5.1; the curves would need `benefit.json` copied from the Spark.
 
 ## Figure scripts needed (not written yet)
 
@@ -226,7 +226,7 @@ small committed data file (`docs/figures/data/*.csv`) whose rows cite their sour
 | --- | --- | --- | --- |
 | `scripts/figures/style.py` | Shared method colours, solid or hollow marks by status, poster and README font sizes | None | Imported by the others |
 | `scripts/figures/fig_phase0.py` | F2 and table T2 | The two per-task CSV files and the two compare JSON files under `References/spark-phase0/` | `phase0-per-task.pdf/.png`, `phase0-mcnemar.md` |
-| `scripts/figures/fig_cost.py` | F3 | Frozen calibration YAML; profile definitions; mean network time per request (**TBD**) | `cost-per-decision.pdf/.png` |
+| `scripts/figures/fig_cost.py` | F3 | Frozen calibration YAML; profile definitions; the charges table in `README.md` section 3 as `data/charges.csv` | `cost-per-decision.pdf/.png` |
 | `scripts/figures/fig_registered.py` | F5 | `data/benefit_auroc.csv` (4 rows); `data/primary_seed_sets.csv` (10 rows, from `docs/notes/2x2-learning-curve.md`, section 3) | `registered-offline.pdf/.png` |
 | `scripts/figures/fig_usage.py` | F6 | `data/methods.csv`: method, status, π0.5 share, success within and without the limit; optionally per-episode outcome files from the Spark for the intervals (otherwise binomial intervals, labelled as such) | `success-vs-usage.pdf/.png` |
 | `scripts/figures/fig_limit.py` | F7 | The same `data/methods.csv`, rows R1 to R4 and π0.5 alone | `limit-cost.pdf/.png` |
