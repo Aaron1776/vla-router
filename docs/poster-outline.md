@@ -109,7 +109,8 @@ The centre column gets about 40% of the width.
   interval drawn.
 - **Table T5 (live round 1, of 500, within the limit):** X-VLA alone 408; `router` 378 (-0.060, p 0.007);
   `router_hist` 392 (-0.032, p 0.12); `cascader_nospread` 398 (-0.020, p 0.22); `cascader_hist` 379 (-0.058,
-  p 0.004); π0.5 alone 451 (479 without the limit).
+  p 0.004); π0.5 alone 451 (479 without the limit). Add two columns: π0.5 share (0.312, 0.291, 0.198, 0.300) and
+  time-limit endings (95, 94, 72, 110).
 - **Third registered line:** K1, `cascader_hist` minus random at its own usage: -0.074 [-0.112, -0.034], Holm
   p 0.0009.
 - **Caption:** "Pre-registered analysis and evaluation. The verdict is reported as logged; the seed spread shows
@@ -123,10 +124,10 @@ The centre column gets about 40% of the width.
   Vertical axis: successes of 500 within the limit, with 95% intervals. Points: X-VLA alone (408, at 0); random
   X1 (424, at 0.05), R2 (442, at 0.125), X2 (419, at 0.20), R4 (416, at 0.30), joined by a light line labelled
   "random escalation"; R1 privileged control (420, at 0.125); R3 early-first (432, at 0.130); the four round 1
-  deciders (378, 392, 398, 379; shares for two of them are **TBD**); post-DAgger `cascader_hist` (428, at 0.20
+  deciders (378 at 0.312, 392 at 0.291, 398 at 0.198, 379 at 0.300); post-DAgger `cascader_hist` (428, at 0.20
   and 0.27 for the two seeds) and `router_hist` (404, at 0.22); π0.5 alone (451). A horizontal band at 436 to 451
-  marks "within 3 points of π0.5 alone". Faint ticks above each scripted point show its no-limit score (446, 456,
-  434, 449, 437, 479).
+  marks "within 3 points of π0.5 alone". Faint ticks above each scripted point show its no-limit score (X1 425, R2 446, R1 456,
+  R3 434, R4 449, X2 437, π0.5 alone 479; X-VLA alone is 408 either way).
 - **Caption:** "Success within the time limit against π0.5 usage, 500 paired episodes per method. Ticks: the same
   runs scored without the limit. The random runs use per-task rates from different sources, so their line is a
   description, not a dose-response curve."
@@ -141,7 +142,7 @@ The centre column gets about 40% of the width.
   each pair (0.125, 0.125, 0.130, 0.298, 1).
 - **Beside it, three numbers:** K3, R1 minus R2 = -0.044 [-0.076, -0.012], Holm p 0.021 (sign-flip p 0.19).
   Episodes cut by the limit carry about 16 to 17 calls; successes carry 1 to 8. K2, early-first minus random,
-  -0.020, Holm p 0.34: timing within the episode mattered little once the number of calls was fixed.
+  -0.020, Holm p 0.34, sign-flip p 0.43: timing within the episode mattered little once the number of calls was fixed.
 - **Caption:** "Knowing where X-VLA fails wins without a clock (456 against 446) and loses with one (420 against
   442). The learned deciders concentrate calls the most."
 
@@ -201,8 +202,8 @@ The centre column gets about 40% of the width.
 | F1 | System diagram | None; drawn by hand | Yes |
 | F2 | Phase 0 per-task successes, three settings | `References/spark-phase0/tables/base-per-task.csv` and `pi05-parity-per-task.csv` | Yes |
 | F3 | Simulated time per 10-step segment by profile | The frozen calibration, the profile definitions in `src/vlar_harness/configs/harness-v1.yaml`, and the mean network time per π0.5 request from the event logs (analysis 63 (3c)) | Calibration yes; network mean **TBD** |
-| F5 | Benefit AUROC bars and the seed spread of the primary | Four AUROC values (`docs/notes/2x2-second-opinion.md` §1.3); the ten seed-set values of the primary (in the learning-curve note's scripts folder, outside the repository) | AUROC yes; the ten values **TBD** (only mean, SD and minimum are in the documents) |
-| F6 | Success against π0.5 usage | Success, π0.5 share, no-limit success per method (`docs/results-2026-11-29.md`); intervals from per-episode outcomes on the Spark | Point values yes, except the shares of `router` and `cascader_nospread`; intervals need the per-episode files |
+| F5 | Benefit AUROC bars and the seed spread of the primary | Four AUROC values (`docs/notes/2x2-second-opinion.md` §1.3); the ten seed-set values of the primary (`docs/notes/2x2-learning-curve.md`, section 3) | Yes |
+| F6 | Success against π0.5 usage | Success, π0.5 share, no-limit success per method (`docs/results-2026-11-29.md`); intervals from per-episode outcomes on the Spark | Point values yes (`README.md` section 5); paired intervals need the per-episode outcome files from the Spark, a figure-script item |
 | F7 | With and without the limit, R1 to R4 and π0.5 alone | `docs/results-2026-11-29.md`, baselines table | Yes |
 | T1 | Label counts and the early-benefit table | `docs/notes/2x2-learning-plan.md` | Yes |
 | T2, T3 | McNemar tests; platform findings | `References/spark-phase0/compare/*.json`; `docs/ASSUMPTIONS.md` V44 to V52 | Yes |
@@ -226,14 +227,13 @@ small committed data file (`docs/figures/data/*.csv`) whose rows cite their sour
 | `scripts/figures/style.py` | Shared method colours, solid or hollow marks by status, poster and README font sizes | None | Imported by the others |
 | `scripts/figures/fig_phase0.py` | F2 and table T2 | The two per-task CSV files and the two compare JSON files under `References/spark-phase0/` | `phase0-per-task.pdf/.png`, `phase0-mcnemar.md` |
 | `scripts/figures/fig_cost.py` | F3 | Frozen calibration YAML; profile definitions; mean network time per request (**TBD**) | `cost-per-decision.pdf/.png` |
-| `scripts/figures/fig_registered.py` | F5 | `data/benefit_auroc.csv` (4 rows); `data/primary_seed_sets.csv` (10 rows, to be copied from the learning-curve scripts' output) | `registered-offline.pdf/.png` |
+| `scripts/figures/fig_registered.py` | F5 | `data/benefit_auroc.csv` (4 rows); `data/primary_seed_sets.csv` (10 rows, from `docs/notes/2x2-learning-curve.md`, section 3) | `registered-offline.pdf/.png` |
 | `scripts/figures/fig_usage.py` | F6 | `data/methods.csv`: method, status, π0.5 share, success within and without the limit; optionally per-episode outcome files from the Spark for the intervals (otherwise binomial intervals, labelled as such) | `success-vs-usage.pdf/.png` |
 | `scripts/figures/fig_limit.py` | F7 | The same `data/methods.csv`, rows R1 to R4 and π0.5 alone | `limit-cost.pdf/.png` |
 | `scripts/figures/tables.py` | T5 and T6 as formatted tables for the poster | `data/methods.csv`, `data/paired.csv` (difference, interval, McNemar p, sign-flip p per comparison) | `round1-table.pdf`, `dagger-table.pdf` |
 
 Open points:
 
-- The ten seed-set values of the primary and the per-episode outcome files are not in the repository. Without
-  them F5's right half shows mean, SD and the registered value only, and F6 uses binomial intervals.
-- The π0.5 shares of `router` and `cascader_nospread` in round 1 are needed to place two points in F6.
+- The per-episode outcome files are not in the repository. `fig_usage.py` either reads them from the Spark for
+  paired intervals or draws binomial intervals and says so in the caption.
 - F6's axis break (0.35 to 1.0) must be drawn clearly, or π0.5 alone goes in a side box.

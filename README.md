@@ -323,7 +323,9 @@ The registered result, verbatim from the analysis output:
 > Primary: `cascader_hist` minus `router_hist`, gain at 10% = -0.0069 [-0.0159, -0.0003]. VERDICT: reversed
 
 Beside it, as the amendment draft requires (exploratory): retraining with 10 training-seed sets gives a primary
-with mean +0.0009 and standard deviation 0.0035, and the registered -0.0069 is the lowest of the ten. The
+with mean +0.0009 and standard deviation 0.0035, and the registered -0.0069 is the lowest of the ten: -0.0069,
++0.0035, +0.0047, +0.0041, +0.0040, -0.0006, -0.0003, +0.0006, +0.0004, -0.0006 (`docs/notes/2x2-learning-curve.md`,
+section 3). The
 registered interval holds the trained models fixed, so it does not include this spread. We report the verdict as
 logged and do not read it as evidence that X-VLA's information hurts.
 
@@ -358,17 +360,18 @@ Each decider at its validation-chosen λ, on its fold's held-out task, 500 episo
 | Method | Success of 500 | Minus X-VLA alone | Exact McNemar p | π0.5 share of steps | Time-limit endings |
 | --- | --- | --- | --- | --- | --- |
 | X-VLA alone | 408 | | | 0 | 0 |
-| π0.5 alone, within the limit | 451 | | | 1 | TBD |
+| π0.5 alone, within the limit | 451 | | | 1 | 28 |
 | π0.5 alone, no limit | 479 | | | 1 | none |
-| `router` | 378 | -0.060 [-0.100, -0.024] | 0.007 | TBD | TBD |
+| `router` | 378 | -0.060 [-0.100, -0.024] | 0.007 | 0.312 | 95 |
 | `router_hist` | 392 | -0.032 [-0.066, +0.000] | 0.12 | 0.291 | 94 |
-| `cascader_nospread` | 398 | -0.020 [-0.048, +0.008] | 0.22 | TBD | TBD |
+| `cascader_nospread` | 398 | -0.020 [-0.048, +0.008] | 0.22 | 0.198 | 72 |
 | `cascader_hist` | 379 | -0.058 [-0.094, -0.022] | 0.004 | 0.300 | 110 |
 
 - No learned decider beat X-VLA alone; two were worse with intervals excluding zero.
 - The losses are mostly time-limit endings, 72 to 110 per decider, above all on task 2.
 - None of the task-level sign-flip tests is significant.
-- The two shares and two counts shown are from `docs/notes/dagger-round.md`; the others are **TBD** (section 8).
+- π0.5 shares and time-limit endings are from the sealed runner's reports (`paired`, `baselines`, `exploratory`), relayed 2026-12-01. For π0.5 alone, 28 is the
+  number of no-limit successes that the limit removes (479 to 451).
 
 ### 5.3 Scripted baselines (registered in the follow-up draft)
 
@@ -384,7 +387,7 @@ Key comparisons, Holm-corrected over the family of three, pooled over 10 tasks:
 | | Comparison | Difference | Holm p (McNemar) | Sign-flip p |
 | --- | --- | --- | --- | --- |
 | K1, the value of learning | `cascader_hist` minus R4 | **-0.074** [-0.112, -0.034] | 0.0009 | 0.055 |
-| K2, timing | R3 minus R2 | -0.020 | 0.34 | not in the summary |
+| K2, timing | R3 minus R2 | -0.020 | 0.34 | 0.43 |
 | K3, knowing where X-VLA fails | R1 minus R2 | **-0.044** [-0.076, -0.012] | 0.021 | 0.19 |
 
 - **K1:** the learned cascader did worse than random escalation at its own usage.
@@ -399,7 +402,7 @@ Key comparisons, Holm-corrected over the family of three, pooled over 10 tasks:
 | π0.5 share | 0 (X-VLA alone) | 0.05 (X1) | 0.125 (R2) | 0.20 (X2) | 0.30 (R4) | 1 (π0.5 alone) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Success within the limit | 408 | 424 | 442 | 419 | 416 | 451 |
-| Success without the limit | TBD | TBD | 446 | 437 | 449 | 479 |
+| Success without the limit | 408 | 425 | 446 | 437 | 449 | 479 |
 
 - R2 minus X-VLA alone: +0.068 [+0.040, +0.098], McNemar p = 1.7e-5, sign-flip p = 0.031.
 - R2 minus π0.5 alone within the limit: -0.018, p = 0.40.
@@ -592,7 +595,6 @@ in `References/`.
 | Item | What is needed |
 | --- | --- |
 | Intervals for the memory and no-memory contrasts, the interaction, and the per-variant gains at 20% and at λ (5.1) | Copy from the registered `benefit.txt` in the sealed analysis folder on the Spark |
-| π0.5 share and time-limit endings for `router`, `cascader_nospread` and π0.5 alone (5.2); sign-flip p for K2 (5.3); no-limit scores for X-VLA alone and X1 (5.4) | Copy from the sealed runner's `paired`, `baselines` and `exploratory` analysis outputs |
 | Mean network time per π0.5 request and each profile's charge per decision point (section 3) | Run analysis 63 (3c) on the event logs |
 | Total Spark hours, including live round 1 | Sum the step durations in the Spark's run history |
 | Final cloud spend and VM hours | Miguel's ledger |
