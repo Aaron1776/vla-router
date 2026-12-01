@@ -3,7 +3,9 @@
 CSCI 5942 (AI Engineering, CU Boulder), semester project. Team: Oscar Rodriguez and Miguel Ramirez-Aleman.
 Final submission for the poster session on December 3, 2026.
 
-> **Draft, 2026-11-27.** Results that do not exist yet are marked **TBD**. Nothing marked TBD is an estimate.
+> **Status, 2026-12-01.** Results are in. Every result is labelled **registered** (its analysis was fixed before
+> the run it governs) or **exploratory** (decided after results were seen, uncorrected). The few items still
+> missing are marked **TBD** and listed in section 8.
 
 ## Summary
 
@@ -17,22 +19,38 @@ delays and drops requests.
 possible, and does a decider that sees X-VLA's proposed actions (a **cascader**) spend π0.5 calls better than one
 that sees only the observation (a **router**), when both pay the same overhead?
 
-**Where it stands:**
+**The answer (registered).** Neither the router nor the cascader learned when to escalate.
+
+- Offline, no decider ranks the benefit of a π0.5 call above chance on held-out tasks (benefit AUROC 0.48 to 0.50).
+  The pre-registered primary contrast, `cascader_hist` minus `router_hist` at a 10% escalation rate, is -0.0069
+  [-0.0159, -0.0003]; by the registered rule the verdict is "reversed".
+- Live, under the time limit, no learned decider beat X-VLA alone: 378, 392, 398 and 379 successes of 500 against
+  X-VLA's 408. π0.5 alone scores 451 within the limit and 479 without it.
+- `cascader_hist` lost to random escalation at its own usage: -0.074 [-0.112, -0.034], Holm p = 0.0009.
+
+**Why (exploratory).** A few random calls, spread thinly, recover most of the gap: random escalation on about
+12.5% of steps scores 442 of 500 within the limit. Concentrated calls, whether learned or placed with privileged
+knowledge of where X-VLA fails, run episodes out of time. The lesson we take: labels that price a single π0.5 call
+do not price the time cost of repeated calls in one episode.
+
+Sources for every number in this summary: section 5 and [docs/results-2026-11-29.md](docs/results-2026-11-29.md).
 
 | Stage | State | Source |
 | --- | --- | --- |
 | Reference run: both models standalone on LIBERO-Long | done: π0.5 478/500, X-VLA 405/500 at 520 steps | V36 |
 | Phase 0: harness built, checked and frozen as v1.0 on a cloud L4 | done: X-VLA 398/500 against the reference's 405, exact McNemar p = 0.47 | S22 |
 | Phase 0 reproduced on a second machine (DGX Spark, aarch64) | done: X-VLA 403/500, π0.5 90/100, statistically equal to the L4 | V49 |
-| Phase 1: labels from scripted branch rollouts on the L4 | finishing; final counts **TBD** | S25, S27 |
-| Pre-registered 2 x 2 analysis (memory by X-VLA information) | written before any Phase 1 label was opened; logging by Miguel pending | D10, U29 |
-| End-to-end dry run of labels, training, analysis and live evaluation | passed on Spark-only data | V54 |
-| Training, evaluation, DAgger round | **TBD** | `docs/plan-to-dec3.md` |
+| Phase 1: labels from scripted branch rollouts on the L4 | done: 1,390 labelled decision points | `docs/notes/2x2-learning-plan.md` |
+| Pre-registered 2 x 2 analysis (memory by X-VLA information) | logged as amendment 78 before any Phase 1 label file was opened; run | spec §17 |
+| Live evaluation of the four deciders, 2,000 episodes | done (registered) | section 5.2 |
+| Scripted baselines R1 to R4 | done (registered in a draft amendment that Miguel had not yet reviewed) | section 5.3 |
+| DAgger round | dropped from the registered plan, then run as exploratory | section 5.5 |
 
 Identifiers such as V49, S22 and D7 point to rows of [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md), where every claim
 is labelled **V** (verified by a run of ours, with the evidence), **S** (stated in a named source, not tested by
-us), **A** (assumption), **U** (unknown) or **D** (team decision). "spec §n" is `docs/SPEC.md` on branch
-`harness-v1`; "amendment n" is an entry in its §17 log.
+us), **A** (assumption), **U** (unknown) or **D** (team decision). "spec §n" is `docs/SPEC.md` (from branch
+`harness-v1`); "amendment n" is an entry in its §17 log. A path cited as "on `<branch>`" comes from that branch
+(section 6).
 
 ## 1. What we built
 
@@ -101,7 +119,8 @@ p(one call) - p(continue) > λ and budget remains (spec §8). Input widths are f
 | Cascader design, signal studies, the 2 x 2 variants and the benefit analysis | Oscar | `docs/cascader-design.md`; `src/vlar_train/variants.py`, `benefit.py` on `cascader-2x2` |
 | Training code changes for weighted, clustered labels and the λ fallback (amendments 57, 63 (5)) | Oscar | `src/vlar_train/` on `train-fixes` |
 | Evaluation driver, live decider loop, π0.5 gate, Spark branch runner | Oscar | `ops/spark/evaluate.py`, `live.py`, `pi05_gate.py`, `branches.py` on `spark-eval` |
-| Training runs, both evaluation rounds, the DAgger round | Oscar (amendment 65, D8) | **TBD** |
+| Training runs, live evaluation, scripted baselines, the exploratory DAgger rounds | Oscar (amendment 65, D8) | `docs/results-2026-11-29.md`, `docs/notes/dagger-round.md` |
+| Review of the results and of the follow-up amendment draft | Miguel | `docs/results-2026-11-29.md`, "Decisions made without Miguel's sign-off" |
 
 The work was done in Claude Code sessions directed by each of us (`docs/STATUS.md` on `harness-v1`, "How the work is
 run"); each run, its command and its result are recorded in `docs/ASSUMPTIONS.md` and the spec's amendment log.
@@ -114,12 +133,13 @@ We train no VLA. All data comes from the LIBERO simulator and the two released c
 | --- | --- | --- | --- |
 | Reference run, per-episode results | 500 episodes per model | Colab | done (V36) |
 | Base rollouts: X-VLA alone in the harness, every decision point measured and snapshotted | 500 episodes | L4 | done (S22) |
-| The same 500 base rollouts, re-run for the reproduction | 500 episodes, 15,671 decision points, 97 failing episodes | Spark | done (V49; `notes/cascader-signal-study.md`) |
+| The same 500 base rollouts, re-run for the reproduction | 500 episodes, 15,671 decision points, 97 failing episodes | Spark | done (V49; `docs/notes/cascader-signal-study.md`) |
 | π0.5 parity | 100 episodes | L4 and Spark | done (S22, V49) |
 | Label pilot: branches b1 to b4 at 109 labelled points | 1,221 branch runs | L4 | done; kept out of training (S21, amendment 65 (4)) |
 | Phase 1 labels, tranche A | 640 base decision points (64 per task) | L4 | done; 138 positive points, from 63 episodes (amendment 65, S25) |
-| Phase 1 labels, tranche B (exploration parents) and the final tier | planned 64 points per task and about 15 per task | L4 | finishing; final counts **TBD** (amendments 65, 76 as quoted in `docs/HANDOFF.md` on `harness-v1`) |
-| DAgger points | **TBD** | Spark | go or no-go on Nov 28 (`docs/plan-to-dec3.md`) |
+| Phase 1 labels, all tranches (base and exploration parents) | 1,390 labelled points from about 600 episodes; 1,296 used by the registered analysis | L4 | done (`docs/notes/2x2-learning-plan.md`, `docs/notes/dagger-alternatives-review.md` §2) |
+| DAgger points (exploratory) | 640 labelled points: 320 from `cascader_hist` episodes, 320 from `router_hist` episodes | Spark | done (`docs/notes/dagger-round.md`) |
+| Live evaluation and baseline episodes | 500 per method, all on the same scenes and seeds | Spark | done (section 5) |
 
 **Labels.** At a sampled decision point the exact simulator state is restored and two scripted continuations are
 run, each with 3 seeds: **b1**, X-VLA continues; **b2**, one π0.5 call and then X-VLA to the end. A branch's label
@@ -141,11 +161,17 @@ because its sampling alone used up the time limit. That triggered the pre-declar
 25 points come from 2 episodes (S25). Intervals therefore resample whole episodes, and per-point counts are
 optimistic.
 
+**What the labels turned out to hold (exploratory, `docs/notes/2x2-learning-plan.md`).** The 3-seed benefit label
+is about 0.8 reliable, so the labels are not the weak point. The benefit of one call is real and early: at
+failed-parent points in steps 0 to 170, success is 0.285 if X-VLA continues and 0.533 after one π0.5 call, falling
+to 0.009 and 0.073 after step 340. Which episodes fail is mostly a property of the scene: of the 102 scenes where
+the L4 base rollout failed, X-VLA failed again in 60% on the Spark's evaluation seeds, against 8% of the other 398.
+
 ## 3. On what compute
 
 | Machine | Used for | Measured |
 | --- | --- | --- |
-| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final spend and VM hours **TBD** |
+| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final spend and VM hours **TBD** (section 8) |
 | NVIDIA DGX Spark (GB10, aarch64, 121 GiB) | Reproduction, training, evaluation, DAgger | Rows below |
 | Colab GPU | Reference run | V36 to V38; the GPU model is uncertain (U18) |
 
@@ -157,48 +183,64 @@ Measured on the Spark:
 | π0.5 parity reproduction, 100 episodes, one at a time | 55 min | `References/spark-phase0/README.md` on `spark-port` |
 | X-VLA base reproduction, 500 episodes with full recording, 8 workers | 8 h 20 min | V49 |
 | X-VLA-alone evaluation, 500 episodes, recording off, 8 workers | 37 min | V53 |
-| Dry-run labels: 40 points, 200 branch jobs, 8 workers | 19 min | V54; `notes/dryrun-writeup.md` |
-| Dry-run training: 4 variants, 10 folds, 40 points, CPU | 38 s | `notes/dryrun-writeup.md` |
+| Dry-run labels: 40 points, 200 branch jobs, 8 workers | 19 min | V54; `docs/notes/dryrun-writeup.md` |
+| Dry-run training: 4 variants, 10 folds, 40 points, CPU | 38 s | `docs/notes/dryrun-writeup.md` |
 | Serialising π0.5 (see below), per 500 episodes | +3% at 10% π0.5 steps, +14% at 31%, +103% at 90% | V51 |
-| Training on the real labels; each evaluation method; the DAgger round | **TBD** | |
+| Scripted baselines R1 to R4, 500 episodes each | 1 h 51 min, 1 h 54 min, 1 h 57 min, 2 h 47 min | `docs/results-2026-11-29.md`, timeline |
+| Live `cascader_hist`, one 50-episode fold | about 22 min with server start-up | `docs/notes/dagger-round.md` |
+| DAgger small round (collect 250 episodes, label 320 points, retrain, evaluate 500) | about 9.1 h | `docs/notes/dagger-round.md` |
+| DAgger full round (added to the small one; evaluates 1,000) | about 11.3 h | `docs/notes/dagger-round.md` |
+| Retraining the 2 x 2 with 5 seeds on 2,030 points, CPU | 376 s | `docs/notes/dagger-round.md` |
+| Live round 1 in total (2,000 episodes); π0.5 alone; X1 and X2 | **TBD** (section 8) | |
 
 The concept document estimated 85 GPU-hours for its original plan (`docs/CONCEPT.md` §3). The total actually used
-is **TBD** and will be reported beside that estimate.
+on the Spark is **TBD** (section 8): the rows above that are known sum to about 40 hours, without live round 1.
 
 **Cost per decision.** The clock charges the L4's calibrated latencies, not the Spark's, so results do not depend
 on which machine ran them (A13). From the frozen calibration: X-VLA costs 0.702 s per 30 actions, about 0.023 s of
 model time per control step; π0.5 costs 0.716 s per 10 actions, about 0.072 s per step, before any network time
 (our arithmetic from the calibration file). The mean network time per request and each profile's average charge
-per decision point are a planned analysis (amendment 63 (3c)): **TBD**.
+per decision point are a planned analysis (amendment 63 (3c)): **TBD** (section 8). The cost that decided the
+results is the time limit: the episodes that the limit cut carried about 16 to 17 π0.5 calls each, the successes 1
+to 8 (exploratory, `docs/results-2026-11-29.md`).
 
 ## 4. How we know whether it worked
 
 ### Baselines
 
 All on the same 500 scenes and the same evaluation seeds as the deciders, so every comparison is paired by episode
-(spec §10):
+(spec §10). The spec's baselines were matched to post-DAgger deciders; when DAgger left the registered plan they
+were replaced by four scripted runs, fixed in `docs/amendment-followup-draft.md` before each run started:
 
-- **X-VLA alone** (never escalate): 408/500 on the Spark, provisional (V53).
-- **π0.5 alone**, with and without the time limit: **TBD**.
-- **Fixed schedule:** escalate at evenly spaced decision points, matched to the cascader's π0.5 usage: **TBD**.
-- **Random escalation** at each learned decider's usage: **TBD**.
+- **X-VLA alone** (never escalate): 408/500 (V53).
+- **π0.5 alone:** 479/500 without the time limit, 451 within it.
+- **R1, privileged control (not a decider):** escalate at every decision point before step 170, only in the 102
+  scenes where the L4 base rollout failed. It uses scene identity and a past outcome, which no decider may see.
+- **R2, random** at R1's per-task rates. **R3, early-first:** the first N decision points of every episode, at the
+  same usage. **R4, random** matched to `cascader_hist`'s escalation rates.
+- Not run, and reported as not run: the spec's fixed schedule, step-matched random, random matched to
+  `router_hist`, the λ sweep, and the learned deciders without the time limit.
+
+**Tests.** Exact McNemar on success, a task-level sign-flip test on the per-task differences, and paired bootstrap
+intervals (episodes resampled within task). The three key comparisons K1 to K3 are Holm-corrected as a family.
 
 ### Stop numbers
 
 | Rule | Set where | Outcome |
 | --- | --- | --- |
 | Stop if the gap between the two models is below 15 points | `docs/CONCEPT.md` §4 | Measured gap: 13.2 points with each model at its own step limit, 14.6 with both at 520 steps (V37). The gap is under the bar. The team accepted it as enough to route (D2), which supersedes the 15-point number. The rule was relaxed after the measurement, and we say so. |
-| Stop if every routing signal has AUROC below 0.65 for small-model failure on held-out tasks | `docs/CONCEPT.md` §4 | On the Spark's base rollouts, compared only at equal step: router 0.628, router + history 0.669, cascader 0.658, cascader + history 0.699 (`notes/cascader-intent-screen.md`). The plain router is under the bar; the others are over it. This was used for design only. On Phase 1 labels: **TBD**. |
+| Stop if every routing signal has AUROC below 0.65 for small-model failure on held-out tasks | `docs/CONCEPT.md` §4 | Design study on the Spark's base rollouts, compared only at equal step: router 0.628, router + history 0.669, cascader 0.658, cascader + history 0.699 (`docs/notes/cascader-intent-screen.md`); the plain router is under the bar. On the Phase 1 labels the quantity that matters, the benefit of a call, is ranked at chance by every decider: AUROC 0.48 to 0.50 (registered). Under the spirit of this rule the project stops here and reports the negative as the finding, which is what this README does. |
 | Stop before Phase 1 if too few labelled points would be positive | amendments 58 and 62, set before the pilot's results | Fired for the spread-sampling cascader: 0 of 59. Re-plan: `cascader_nospread` became the headline cascader, the spread variants became ablations, and branches b3 and b4 were dropped (amendment 63). Under the router's profile 13 of 56 were positive (S21). |
 | Spark reproduction: exact McNemar p at least 0.05 against the L4 and against the reference run | `ops/spark/README.md` on `spark-port`, written before the runs | Passed for both models (V49). |
-| DAgger go or no-go | `docs/plan-to-dec3.md` | Decided on the evening of Nov 28: **TBD**. |
+| DAgger go or no-go | `docs/plan-to-dec3.md` | No-go on Nov 27, on the offline result and the time left (`docs/amendment-followup-draft.md`, item 1). It was later run anyway as exploratory work. |
 
 ### What counts as success
 
 The concept document's bar, kept: on held-out tasks the best decider is within 3 points of π0.5 alone, escalates
 at no more than half of the decisions, and beats random escalation at the same usage (`docs/CONCEPT.md` §4). After
 the instructor's feedback on the concept, the first objective is cost: π0.5 usage is the quantity to minimise, and
-success is the constraint (`docs/pitch/claude-design-prompt.md`, "Step 1, cost first").
+success is the constraint (`docs/pitch/claude-design-prompt.md`, "Step 1, cost first"). The outcome against this
+bar is in section 5.6.
 
 With 500 paired episodes, a difference in success rate between two deciders smaller than about 3 points is unlikely
 to be distinguishable from noise (A; `docs/cascader-design.md`, summary item 5). The write-up is therefore planned
@@ -210,7 +252,7 @@ such.
 The plain comparison of router and cascader mixes two things: memory of earlier robot states, which a router could
 also keep, and information that exists only in X-VLA's commands. A design study on the Spark's base rollouts
 (label: "the episode fails"; no Phase 1 label read) found both effects at about the same size
-(`notes/cascader-signal-study.md`, `notes/cascader-intent-screen.md`):
+(`docs/notes/cascader-signal-study.md`, `docs/notes/cascader-intent-screen.md`):
 
 | Step-stratified held-out AUROC for "the episode fails" | No memory | Memory |
 | --- | --- | --- |
@@ -220,10 +262,11 @@ also keep, and information that exists only in X-VLA's commands. A design study 
 Memory added +0.041 [+0.021, +0.060]; X-VLA information on top of memory added +0.030 [+0.006, +0.054]. These are
 logistic models, on one platform, and about predicting failure, which is not the same as predicting that a π0.5
 call helps. Sampled spread added nothing measurable at a cost of 0.85 s to 1.55 s per decision point (V47;
-`notes/cascader-signal-study.md`).
+`docs/notes/cascader-signal-study.md`).
 
 So we fixed a 2 x 2 before opening any Phase 1 label (`docs/amendment-2x2-draft.md`, D10):
 
+- **Logged** as amendment 78 on 2026-11-28, before any Phase 1 label file was opened (spec §17).
 - **Four variants** on identical rows, labels, weights, model family, folds and λ procedure: `router`,
   `router_hist`, `cascader_nospread`, `cascader_hist`. The feature list is frozen.
 - **Metric: the benefit curve.** For each held-out task, rank its labelled points by p(one call) - p(continue).
@@ -237,7 +280,7 @@ So we fixed a 2 x 2 before opening any Phase 1 label (`docs/amendment-2x2-draft.
 - **Intervals:** 1,000 resamples of whole episodes within each task, the same resamples for all four variants.
 - **After labels are opened:** no feature, metric or contrast changes. Anything else is labelled exploratory.
 
-The headline live comparison remains `cascader_nospread` against `router` (amendment 63).
+All four variants were evaluated live (amendment 78; section 5.2).
 
 ### Things we found that a reader should know
 
@@ -250,6 +293,11 @@ The headline live comparison remains `cascader_nospread` against `router` (amend
   alternate row groups differently, so a request's output depends on its row. Executed actions differ by at most
   0.0029 (V50). No setting removes it, so on the Spark π0.5 serves one request at a time through a gate, and every
   gated result matched its alone result bit for bit, 1,272 of 1,272 (V51, D9).
+- **Deciders silently stop escalating without a time limit.** Every decider takes the remaining time as an input.
+  With the limit off the harness reports it as infinite, the deciders return NaN and never escalate
+  (`docs/results-2026-11-29.md`, design findings). So the learned deciders have no "without limit" score.
+- **A connection race in the evaluation client** caused two disconnects in live round 1; 4 episodes were rerun
+  with the same seeds, and the client was fixed (`spark-eval` `f018d64`). The harness is unchanged.
 - **A server bug.** π0.5's server returned HTTP 422 on every call; found on the Spark, fixed on `harness-v1`
   (V48).
 - **Live inputs equal training inputs.** In the dry run the decider's live inputs matched the training builder's
@@ -257,54 +305,167 @@ The headline live comparison remains `cascader_nospread` against `router` (amend
 
 ## 5. Results
 
-**TBD.** Every table below is filled from files that the commands in section 6 write. None of these numbers exist
-yet.
+All runs below are on the DGX Spark with harness v1.0, paired over the same 500 (task, initial state) pairs with
+the evaluation seeds, and scored with the live time limit unless a column says otherwise. Differences are in
+success proportion, with 95% paired bootstrap intervals. The numbers are copied from
+[docs/results-2026-11-29.md](docs/results-2026-11-29.md), which copies them from the analysis outputs on the Spark.
 
-### 5.1 Offline: the pre-registered 2 x 2 (Phase 1 labels)
+**Status labels.** *Registered:* amendment 78, or the follow-up draft `docs/amendment-followup-draft.md`, fixed
+before the run it governs. *Exploratory:* decided after results were seen, with no correction for multiple
+comparisons. One caveat on "registered": the follow-up draft was written by Oscar after amendment 78's results were
+unblinded, and its runs R1 to R4 were made before Miguel reviewed it. That and three other decisions made without
+his sign-off are listed at the top of the results document.
 
-Labelled points used: **TBD**. Tasks left out, if any: **TBD**.
+### 5.1 Offline: the pre-registered 2 x 2 on Phase 1 labels (registered, amendment 78)
 
-| Variant | Gain at 10% | Gain at 20% | Gain and rate at chosen λ | Random at the same rate | Failure AUROC |
+The registered result, verbatim from the analysis output:
+
+> Primary: `cascader_hist` minus `router_hist`, gain at 10% = -0.0069 [-0.0159, -0.0003]. VERDICT: reversed
+
+Beside it, as the amendment draft requires (exploratory): retraining with 10 training-seed sets gives a primary
+with mean +0.0009 and standard deviation 0.0035, and the registered -0.0069 is the lowest of the ten. The
+registered interval holds the trained models fixed, so it does not include this spread. We report the verdict as
+logged and do not read it as evidence that X-VLA's information hurts.
+
+| Variant | Gain at 10% escalation | Benefit AUROC |
+| --- | --- | --- |
+| `router` | -0.0034 | 0.497 |
+| `router_hist` | +0.0043 | 0.498 |
+| `cascader_nospread` | +0.0041 | 0.483 |
+| `cascader_hist` | -0.0026 | 0.502 |
+| Random escalation at 10% | +0.0026 | 0.5 |
+
+Gains are registered quantities; the per-variant values and the benefit AUROC (the weighted AUROC of the escalation
+score for "b2 beat b1", mean over tasks) are as recomputed in `docs/notes/2x2-second-opinion.md` §1.3, which
+checked the primary against the registered output. Scores shuffled within task give a gain of +0.0028 with standard
+deviation 0.0034, so all four gains are inside chance (exploratory).
+
+| Contrast, gain at 10% | Value |
+| --- | --- |
+| **Primary: X-VLA information given memory** (`cascader_hist` - `router_hist`) | **-0.0069 [-0.0159, -0.0003], "reversed"** |
+| Memory (`router_hist` - `router`) | +0.0077 (difference of the rows above); interval **TBD** |
+| X-VLA information without memory (`cascader_nospread` - `router`) | +0.0075 (same); interval **TBD** |
+| Other registered summaries of the primary | at 20%: +0.0040 [-0.0008, +0.0096]; at the chosen λ: +0.0022; failure AUROC: +0.037 |
+
+Exploratory checks (`docs/notes/`): the primary rests on about five heavily weighted test points in tasks 4 and 5,
+and dropping one episode moves its interval across zero; the learning curve of the registered MLPs is flat from 272
+to 1,037 training points; the labels are about 0.8 reliable.
+
+### 5.2 Live round 1: the four learned deciders (registered, amendment 78)
+
+Each decider at its validation-chosen λ, on its fold's held-out task, 500 episodes each.
+
+| Method | Success of 500 | Minus X-VLA alone | Exact McNemar p | π0.5 share of steps | Time-limit endings |
 | --- | --- | --- | --- | --- | --- |
-| `router` | TBD | TBD | TBD | TBD | TBD |
-| `router_hist` | TBD | TBD | TBD | TBD | TBD |
-| `cascader_nospread` | TBD | TBD | TBD | TBD | TBD |
-| `cascader_hist` | TBD | TBD | TBD | TBD | TBD |
+| X-VLA alone | 408 | | | 0 | 0 |
+| π0.5 alone, within the limit | 451 | | | 1 | TBD |
+| π0.5 alone, no limit | 479 | | | 1 | none |
+| `router` | 378 | -0.060 [-0.100, -0.024] | 0.007 | TBD | TBD |
+| `router_hist` | 392 | -0.032 [-0.066, +0.000] | 0.12 | 0.291 | 94 |
+| `cascader_nospread` | 398 | -0.020 [-0.048, +0.008] | 0.22 | TBD | TBD |
+| `cascader_hist` | 379 | -0.058 [-0.094, -0.022] | 0.004 | 0.300 | 110 |
 
-| Contrast | Gain at 10% [95% interval] | Gain at 20% | At chosen λ |
-| --- | --- | --- | --- |
-| **Primary: X-VLA information given memory** (`cascader_hist` - `router_hist`) | **TBD** | TBD | TBD |
-| Memory (`router_hist` - `router`) | TBD | TBD | TBD |
-| X-VLA information without memory (`cascader_nospread` - `router`) | TBD | TBD | TBD |
-| Interaction | TBD | TBD | TBD |
+- No learned decider beat X-VLA alone; two were worse with intervals excluding zero.
+- The losses are mostly time-limit endings, 72 to 110 per decider, above all on task 2.
+- None of the task-level sign-flip tests is significant.
+- The two shares and two counts shown are from `docs/notes/dagger-round.md`; the others are **TBD** (section 8).
 
-### 5.2 Live evaluation on the Spark (500 episodes per method, held-out task per fold)
+### 5.3 Scripted baselines (registered in the follow-up draft)
 
-| Method | Success | π0.5 share of steps | π0.5 requests per episode (failed) | Simulated time per episode | Ends: success / step limit / time limit |
+| Run | Rule | π0.5 share | Success within the limit | Success without the limit | Lost to the limit |
 | --- | --- | --- | --- | --- | --- |
-| X-VLA alone | 408/500 (provisional, V53) | 0 | 0 | TBD | 408 / 92 / 0 |
-| π0.5 alone, no time limit | TBD | 100% | TBD | TBD | TBD |
-| π0.5 alone, under the time limit | TBD | 100% | TBD | TBD | TBD |
-| `router` | TBD | TBD | TBD | TBD | TBD |
-| `cascader_nospread` | TBD | TBD | TBD | TBD | TBD |
-| `router_hist` (if run live) | TBD | TBD | TBD | TBD | TBD |
-| `cascader_hist` (if run live) | TBD | TBD | TBD | TBD | TBD |
-| Fixed schedule at matched usage | TBD | TBD | TBD | TBD | TBD |
-| Random at matched usage | TBD | TBD | TBD | TBD | TBD |
+| R1 | privileged control: every call before step 170 in the 102 scenes where the L4 base rollout failed | 0.125 | 420 | 456 | 36 |
+| R2 | random at R1's per-task rates | 0.125 | 442 | 446 | 4 |
+| R3 | early-first, N calls per episode | 0.130 | 432 | 434 | 2 |
+| R4 | random matched to `cascader_hist` | 0.298 | 416 | 449 | 33 |
 
-Paired differences on the same episodes (success, π0.5 steps, simulated time), each over all 10 tasks, over the 8
-without tasks 4 and 8, and for tasks 4 and 8 apart (spec §10): `cascader_nospread` minus `router`: **TBD**; each
-decider minus random at its usage: **TBD**.
+Key comparisons, Holm-corrected over the family of three, pooled over 10 tasks:
 
-Against the bar: within 3 points of π0.5 alone? **TBD.** At most half of the decisions escalated? **TBD.** Beats
-random at the same usage? **TBD.**
+| | Comparison | Difference | Holm p (McNemar) | Sign-flip p |
+| --- | --- | --- | --- | --- |
+| K1, the value of learning | `cascader_hist` minus R4 | **-0.074** [-0.112, -0.034] | 0.0009 | 0.055 |
+| K2, timing | R3 minus R2 | -0.020 | 0.34 | not in the summary |
+| K3, knowing where X-VLA fails | R1 minus R2 | **-0.044** [-0.076, -0.012] | 0.021 | 0.19 |
 
-### 5.3 DAgger round
+- **K1:** the learned cascader did worse than random escalation at its own usage.
+- **K3:** R1 and R2 make the same number of calls. R1, which knows which scenes fail and calls early in them,
+  loses 36 successes to the time limit; R2, which spreads the same calls at random, loses 4. Without the limit R1
+  is ahead, 456 to 446.
+- **Micro-randomized effect of one more call** (registered secondary, run x task pooling): -0.012, -0.001 and
+  -0.014 by third of the episode. Every interval includes zero.
 
-Run or not: **TBD** (decided Nov 28). If run: before against after for `router` and `cascader_nospread`, and
-deciders trained with and without the Spark-labelled points (`docs/spark-section17-draft.md`, S7): **TBD**.
+### 5.4 Random escalation against usage (exploratory)
 
-### 5.4 Phase 0 on two machines (final)
+| π0.5 share | 0 (X-VLA alone) | 0.05 (X1) | 0.125 (R2) | 0.20 (X2) | 0.30 (R4) | 1 (π0.5 alone) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Success within the limit | 408 | 424 | 442 | 419 | 416 | 451 |
+| Success without the limit | TBD | TBD | 446 | 437 | 449 | 479 |
+
+- R2 minus X-VLA alone: +0.068 [+0.040, +0.098], McNemar p = 1.7e-5, sign-flip p = 0.031.
+- R2 minus π0.5 alone within the limit: -0.018, p = 0.40.
+- Episodes lost to the limit carry about 16 to 17 calls each; successes carry 1 to 8.
+- The runs differ in more than usage: X1 is uniform, R2, X2 and R4 use per-task rates taken from three different
+  sources. The row is a description, not a dose-response curve.
+
+**Reading.** A few calls spread thinly help, and concentrated calls run episodes out of time. The learned deciders
+concentrate calls the most.
+
+### 5.5 DAgger (exploratory, outside the registered plan)
+
+| Decider | Success | Minus its round 1 | Minus X-VLA alone | π0.5 share | Time-limit endings |
+| --- | --- | --- | --- | --- | --- |
+| `cascader_hist`, round 1 | 379 | | -0.058, p 0.004 | 0.300 | 110 |
+| `cascader_hist`, small round (320 points) | 404 | +0.050 [+0.020, +0.080], p 0.003 | -0.008, p 0.76 | 0.278 | 86 |
+| `cascader_hist`, full round (640 points), seed 0 | 428 | +0.098 [+0.066, +0.132], p 8e-8, sign-flip 0.051 | +0.040 [+0.010, +0.070], p 0.013, sign-flip 0.063 | 0.202 | 57 |
+| `cascader_hist`, full round, seed 1 | 428 | +0.098, p 4.8e-7, sign-flip 0.033 | +0.040 [+0.008, +0.074], p 0.029, sign-flip 0.12 | 0.270 | 59 |
+| `router_hist`, full round | 404 | +0.024, p 0.25 | -0.008, p 0.76 | 0.219 | 78 |
+| X2: random at the seed-0 decider's per-task rates | 419 | | | 0.2015 | |
+
+- **The gain replicates across two training seeds:** 428 both times, with 28 against 28 discordant episodes
+  between them, although their per-task escalation volumes differ a lot.
+- **Random at the same per-task volume does about as well:** the decider minus X2 is +0.018 [-0.012, +0.048],
+  McNemar p = 0.32, sign-flip p = 0.53. Over 8 tasks it is 348 against 347; the difference is task 8 alone.
+- **Offline, ranking did not improve:** across 5 training seeds, with and without the DAgger points, there is no
+  consistent change in benefit ranking for either decider.
+- **Reading:** retraining mostly stopped round 1's heavy, time-costly escalation on some tasks (task 2:
+  time-limit cuts fell from 25 to 3 or 4). It is a change in how much to call, not better targeting.
+- **Limits:** several live comparisons with no multiplicity correction; the task-level sign-flip test against
+  X-VLA alone is not significant for either seed.
+
+Source: `docs/notes/dagger-round.md` (from branch `dagger-round`) and the results document.
+
+### 5.6 Against the bar, and what failed
+
+| Bar (`docs/CONCEPT.md` §4) | Outcome |
+| --- | --- |
+| Within 3 points of π0.5 alone (451 within the limit, so at least 436) | No learned decider in the registered round: 378 to 398. Exploratory: random at 12.5% usage reaches 442; the full-round DAgger `cascader_hist` reaches 428. |
+| At most half of the decisions escalated | Pooled over tasks, yes: the learned deciders' π0.5 share was 0.30 or less where it is reported (5.2, 5.5). Single tasks went far higher (task 1 after DAgger: 0.91 of executed steps, `docs/notes/dagger-round.md`). |
+| Beats random escalation at the same usage | No. `cascader_hist` lost to it in round 1 (K1) and tied it after DAgger (X2). |
+
+The learned deciders failed at two things (`docs/results-2026-11-29.md`):
+
+- **Selection.** Their inputs carry no usable signal of where a π0.5 call helps (benefit AUROC about 0.5,
+  registered), and which episodes fail is mostly a property of the scene (exploratory).
+- **Budgeting.** Labels that price one call in isolation, with X-VLA continuing after it, never see that repeated
+  calls in one episode use up its time. The deciders called too often and concentrated their calls, which a
+  per-episode time limit punishes. Every live improvement came from calling less (exploratory).
+
+Timing within the episode mattered little once the number of calls was fixed (K2 null, flat micro-randomized
+estimate). That holds for the early-first rule at one usage level, not in general.
+
+**Future work.**
+
+- Learn the escalation policy at the episode level with the time cost included, for example by off-policy
+  evaluation and learning on the randomized runs already collected (X1, R2, R4, X2; the escalation probability is
+  known at every decision point). The baseline to beat is thin random calls: 442 of 500 at 12.5% usage.
+- Scene memory: recognising scenes where X-VLA failed before. It only applies to scenes seen before.
+- Miguel's headroom result (exploratory): at failing points X-VLA's own fresh continuations rarely rescue the
+  episode, and almost every point X-VLA can rescue, π0.5 can rescue too. Resampling the small model has little
+  headroom.
+- A rerun of round 1's deciders without the cut and with the remaining time clamped at zero, to see whether more
+  time alone rescues their choices. Not run.
+
+### 5.7 Phase 0 on two machines (verified)
 
 Successes at 520 steps, per task (`References/spark-phase0/tables/` on `spark-port`; V53):
 
@@ -327,43 +488,46 @@ Successes at 520 steps, per task (`References/spark-phase0/tables/` on `spark-po
 | π0.5, Spark against the reference | 0.065 |
 
 The π0.5 result in task 8 on the Spark (4 of 10 against the L4's 8) is the largest single difference and sits
-inside a comparison that passes only narrowly against the reference (p = 0.065). We report it rather than explain
-it: the cause is **unknown**.
+inside a comparison that passes only narrowly against the reference (p = 0.065). We report it as unexplained. Task 8 is
+one of the two tasks (with task 3) whose rendering is not bit-repeatable on the Spark's GPU (V45), which may or may
+not be related.
 
 ## 6. How to reproduce
 
-The code is on branches of this repository. Merging them into `main` for the submission is **TBD**.
+This section assumes the working branches are merged into `main` (pending Miguel's agreement; until then each row
+is a branch of this repository at the commit shown).
 
 | Branch | Commit | Contents |
 | --- | --- | --- |
-| `main` | TBD | Documents, early timing script |
-| `harness-v1` | `dabd18f` | Harness v1.0, operations, spec, L4 Phase 0 reference files |
-| `spark-port` | `2c30121` | aarch64 images, Spark step runner, Phase 0 reproduction and its results |
-| `spark-eval` | `7c5b75d` | Evaluation driver, live deciders, π0.5 gate, Spark branch runner |
+| `harness-v1` | `52af6d1` | Harness v1.0, operations, spec with its amendment log, L4 Phase 0 reference files |
+| `spark-port` | `a879a83` | aarch64 images, Spark step runner, Phase 0 reproduction and its results |
+| `spark-eval` | `f018d64` | Evaluation driver, live deciders, π0.5 gate, scripted baselines, Spark branch runner |
 | `train-fixes` | `bde8c4a` | Training code with weights, the λ fallback and episode-level intervals |
-| `cascader-2x2` | `2e1083b` | The 2 x 2 variants and the benefit analysis |
+| `cascader-2x2` | `77516ae` | The 2 x 2 variants, training seeds and the benefit analysis |
+| `dagger-round` | `60b55d1` | The exploratory DAgger driver and its notes |
+| `review-nov29` | this commit | Results summary, notes, this README and the poster outline |
 
 **Needs.** Unit tests need only Python 3.10 or later. Everything with a simulator or a model needs the container
 images, an NVIDIA GPU, the model weights from the Hugging Face Hub, and an account that has accepted the terms of
 the gated `google/paligemma-3b-pt-224` tokenizer (V9, V14). Results on the Spark are statistical, not bit for bit
 (D5).
 
-Unit tests (`harness-v1`, `docs/STATUS.md`):
+Unit tests (`docs/STATUS.md`):
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/python -m pytest
 ```
 
-Check the published Phase 0 comparison without a GPU (`spark-port`, `References/spark-phase0/README.md`):
+Check the published Phase 0 comparison without a GPU (`References/spark-phase0/README.md`):
 
 ```bash
 grep -v '^#' ops/spark/spark-phase0.sha256 | shasum -a 256 -c
 ```
 
-Then join `References/spark-phase0/runs/base-runs.csv` with `References/l4-phase0/runs/base-runs.csv` (on
-`harness-v1`) on `run_id` and take the exact binomial test on the discordant pairs.
+Then join `References/spark-phase0/runs/base-runs.csv` with `References/l4-phase0/runs/base-runs.csv` on `run_id`
+and take the exact binomial test on the discordant pairs.
 
-Build the aarch64 images and run the host checks and tests (`spark-port`, `ops/spark/README.md`):
+Build the aarch64 images and run the host checks and tests (`ops/spark/README.md`):
 
 ```bash
 containers/aarch64/build.sh <commit>
@@ -377,7 +541,7 @@ REPRO_PHASE=pi05_parity ops/spark/run.sh 620
 REPRO_PHASE=base ops/spark/run.sh 620
 ```
 
-Train the four variants and run the pre-registered analysis (`cascader-2x2`; CPU only):
+Train the four variants and run the pre-registered analysis (CPU only):
 
 ```bash
 python -m vlar_train --records <records folder> --label-map <label map> --variants 2x2 --out <training output>
@@ -386,53 +550,81 @@ python -m vlar_train.benefit --out <training output>
 
 A dry run on synthetic points, with no data: `python -m vlar_train --synthetic --variants 2x2 --out <folder>`.
 
-Evaluate (`spark-eval`, `ops/spark/README.md`):
+Evaluate (`ops/spark/README.md`):
 
 ```bash
 ops/spark/run.sh 650                          # smoke test: servers, gate, a few episodes per method
 EVAL_METHOD=xvla_only ops/spark/run.sh 640    # X-VLA alone, 500 episodes
 ```
 
-The other methods (`pi05_only`, `fixed`, `random`, `decider`) are planned and run with `ops/spark/evaluate.py`,
-described in `ops/spark/README.md`. The exact command lines for the live decider runs, for loading several label maps, and for the figures are **TBD**
-until those runs are done.
+The other methods (`pi05_only`, `random`, `decider` and the scripted rules R1 to R4) are planned and run with
+`ops/spark/evaluate.py`; live round 1 and the baselines went through the sealed runner steps 680 and 690
+(`docs/amendment-followup-draft.md`, item 2). The DAgger rounds are driven by
+`ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`). The exact command lines of the registered
+training run (with its several label maps and the inclusion file), of steps 680 and 690, and of the analyses are
+**TBD** here (section 8): they are recorded in each run's provenance on the Spark and were not copied into the
+documents this README was written from.
 
-**Data availability.** The Phase 1 records (snapshots, features, labels) are not in the repository; the project's
-cloud storage held 36.2 GB in all on Nov 26, container images included (`docs/HANDOFF.md` on `harness-v1`). How they are shared for the submission is **TBD**.
-The small per-episode result files for Phase 0 on both machines are in `References/`.
+**Data availability.** **TBD** (section 8). The Phase 1 records (snapshots, features, labels) and the Spark's
+evaluation records are not in the repository. The small per-episode result files for Phase 0 on both machines are
+in `References/`.
 
 ## 7. Limits
 
-- One benchmark suite, in simulation, with 10 tasks. Held-out-task results rest on 10 folds.
-- Latencies and the network are modelled. The clock charges L4 latencies measured once; the network model's
-  parameters are assumptions (spec §5), not measurements of a real link.
-- Labels measure one π0.5 call against X-VLA continuing alone, not against the decider's own later decisions. The
-  DAgger round exists to address this and may be cut.
+- One benchmark suite, in simulation, with 10 tasks. Held-out-task results rest on 10 folds, and the task-level
+  sign-flip test, which treats tasks as the units, is significant for few of the comparisons above.
+- The time limit drives the live results. It is a modelled quantity: 2.0 times X-VLA's 90th-percentile completion
+  time, on latencies measured once on the L4, with a network model whose parameters are assumptions (spec §5). A
+  different limit would move every "within the limit" number; the "without the limit" columns show how far.
+- Labels measure one π0.5 call against X-VLA continuing alone, not against repeated calls. This turned out to be
+  the central weakness (section 5.6).
 - Labels come from the L4 and evaluation from the Spark. The two agree statistically on Phase 0 (V49), and that
   is the only bridge between them.
 - The 2 x 2 feature list was chosen over several passes on one dataset and one label; the disclosure is in
-  `docs/amendment-2x2-draft.md`, item (4).
+  amendment 78 (drafted in `docs/amendment-2x2-draft.md`, item (4)).
+- The follow-up amendment is a draft that Miguel had not reviewed when its runs were made, and DAgger, X1 and X2
+  are exploratory. About 180 exploratory model fits were made on the unblinded labels (`docs/notes/`).
 - The 15-point gap rule was relaxed after the measurement (D2).
+- Spark results are statistical: about 3% of X-VLA episodes change outcome on a rerun (V45).
+
+## 8. Still TBD
+
+| Item | What is needed |
+| --- | --- |
+| Intervals for the memory and no-memory contrasts, the interaction, and the per-variant gains at 20% and at λ (5.1) | Copy from the registered `benefit.txt` in the sealed analysis folder on the Spark |
+| π0.5 share and time-limit endings for `router`, `cascader_nospread` and π0.5 alone (5.2); sign-flip p for K2 (5.3); no-limit scores for X-VLA alone and X1 (5.4) | Copy from the sealed runner's `paired`, `baselines` and `exploratory` analysis outputs |
+| Mean network time per π0.5 request and each profile's charge per decision point (section 3) | Run analysis 63 (3c) on the event logs |
+| Total Spark hours, including live round 1 | Sum the step durations in the Spark's run history |
+| Final cloud spend and VM hours | Miguel's ledger |
+| Exact command lines of the registered training, the sealed steps and the analyses (section 6) | Copy from the run provenance |
+| Data availability | Agree with Miguel how the records are shared |
+| Merge of the branches into `main` | Miguel's agreement |
+| Poster size | Ask the instructors (`docs/poster-outline.md`) |
 
 ## Documents
 
-- [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md): every claim with its label and evidence.
+- [docs/results-2026-11-29.md](docs/results-2026-11-29.md): every result, its status, and the decisions made
+  without Miguel's sign-off.
+- [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md): every claim up to Nov 26 with its label and evidence.
 - [docs/CONCEPT.md](docs/CONCEPT.md): the concept document as submitted on Oct 13 (it describes the earlier
   SmolVLA design).
-- [docs/amendment-2x2-draft.md](docs/amendment-2x2-draft.md): the pre-registered analysis.
+- [docs/amendment-2x2-draft.md](docs/amendment-2x2-draft.md): the draft of the pre-registered analysis, logged as
+  amendment 78. [docs/amendment-followup-draft.md](docs/amendment-followup-draft.md): the baselines R1 to R4.
+- [docs/notes/](docs/notes/): the working notes cited above. Exploratory analyses of the 2 x 2
+  (`2x2-second-opinion.md`, `2x2-learning-plan.md`, `2x2-learning-curve.md`, `dagger-alternatives-review.md`);
+  design studies (`cascader-signal-study.md`, `cascader-intent-screen.md`); platform findings
+  (`pi05-batch4-diagnosis.md`, `msaa-determinism-second-opinion.md`); `dryrun-writeup.md`; and `dagger-round.md`
+  (on branch `dagger-round` until merged).
 - [docs/cascader-design.md](docs/cascader-design.md), [docs/label-split-review.md](docs/label-split-review.md):
   design reasoning.
-- [docs/plan-to-dec3.md](docs/plan-to-dec3.md): the schedule to the poster session.
 - [docs/poster-outline.md](docs/poster-outline.md): the poster skeleton and the list of figures.
-- `docs/SPEC.md`, `docs/STATUS.md`, `docs/PILOT-REPORT-2026-11-25.md` on branch `harness-v1`: the design, its
+- `docs/SPEC.md`, `docs/STATUS.md`, `docs/PILOT-REPORT-2026-11-25.md` (from branch `harness-v1`): the design, its
   amendment log and the pilot.
-- `notes/`: working notes cited above (`cascader-signal-study.md`, `cascader-intent-screen.md`,
-  `dryrun-writeup.md`, `pi05-batch4-diagnosis.md`, `msaa-determinism-second-opinion.md`). They are not in the
-  repository yet: **TBD**, copy them into `docs/notes/` with machine paths removed.
 
 ## Conventions
 
-- Every claim in the documents is labelled verified, stated in a source, assumed or unknown.
+- Every claim in the documents is labelled verified, stated in a source, assumed or unknown; every result is
+  labelled registered or exploratory.
 - Model weights, third-party clones, records and videos stay out of git.
 - No hostnames, usernames, network addresses or cloud account identifiers in this repository.
 
