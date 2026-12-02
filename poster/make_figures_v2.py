@@ -33,7 +33,7 @@ plt.rcParams.update({
 })
 
 
-def fig_focal(w=15.1, h=13.6):
+def fig_focal(w=15.1, h=9.2):
     fig, ax = plt.subplots(figsize=(w, h))
     ax.yaxis.grid(True, color=GRID, linewidth=1.4)
     ax.set_axisbelow(True)
@@ -63,22 +63,57 @@ def fig_focal(w=15.1, h=13.6):
     lx = [0.312, 0.291, 0.198, 0.300]
     ly = [378, 392, 398, 379]
     ax.scatter(lx, ly, s=520, color=CASC_H, zorder=4)
-    ax.text(0.255, 372.5, "learned deciders (378-398)", ha="center", va="top",
+    ax.text(0.284, 385.5, "learned deciders (378-398)", ha="right", va="center",
             fontsize=BASE + 2, color=CASC_H, fontweight="bold")
 
     ax.set_xlim(-0.012, 0.35)
     ax.set_xticks([0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35])
     ax.set_xticklabels(["0", "5", "10", "15", "20", "25", "30", "35"])
     ax.set_xlabel("π0.5 share of steps (%)")
-    ax.set_ylim(362, 462)
+    ax.set_ylim(370, 458)
     ax.set_yticks([370, 390, 410, 430, 450])
     ax.set_ylabel("successful episodes of 500")
-    fig.subplots_adjust(left=0.15, right=0.98, top=0.97, bottom=0.12)
+    fig.subplots_adjust(left=0.13, right=0.98, top=0.97, bottom=0.16)
     fig.savefig(OUT / "v2_focal.png", dpi=300, facecolor="white")
     fig.savefig(OUT / "v2_focal.svg", facecolor="white")
     plt.close(fig)
     print("wrote", OUT / "v2_focal.png")
 
 
+def fig_timing(w=15.1, h=4.6):
+    """Simplified 'same calls, different timing' (README 5.3: R1, R2, R4)."""
+    from make_figures import R1C
+    fig, ax = plt.subplots(figsize=(w, h))
+    labels = ["bunched early calls\n12.5% of steps", "same calls, spread\nat random (12.5%)",
+              "more random calls\n30% of steps"]
+    nolim = [456, 446, 449]
+    within = [420, 442, 416]
+    cols = [R1C, RANDOM, RANDOM]
+    base = 380
+    bw = 0.36
+    for i in range(3):
+        ax.bar(i - bw / 2, nolim[i] - base, bottom=base, width=bw, color="white",
+               edgecolor=cols[i], linewidth=3, hatch="//")
+        ax.bar(i + bw / 2, within[i] - base, bottom=base, width=bw, color=cols[i])
+        ax.text(i - bw / 2, nolim[i] + 1.5, str(nolim[i]), ha="center", va="bottom",
+                fontsize=BASE - 6, color=INK)
+        ax.text(i + bw / 2, within[i] + 1.5, str(within[i]), ha="center", va="bottom",
+                fontsize=BASE - 6, color=INK)
+        ax.text(i, nolim[i] + 9, f"\u2212{nolim[i] - within[i]}", ha="center", va="bottom",
+                fontsize=BASE + 20, fontweight="bold", color=cols[i])
+    ax.set_xlim(-0.5, 2.5)
+    ax.set_ylim(base, 492)
+    ax.set_yticks([380, 420, 460])
+    ax.set_xticks(range(3))
+    ax.set_xticklabels(labels, fontsize=BASE - 6)
+    ax.tick_params(axis="x", length=0)
+    fig.subplots_adjust(left=0.07, right=0.99, top=0.97, bottom=0.27)
+    fig.savefig(OUT / "v2_timing.png", dpi=300, facecolor="white")
+    fig.savefig(OUT / "v2_timing.svg", facecolor="white")
+    plt.close(fig)
+    print("wrote", OUT / "v2_timing.png")
+
+
 if __name__ == "__main__":
     fig_focal()
+    fig_timing()

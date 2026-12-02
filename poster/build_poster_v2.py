@@ -217,7 +217,7 @@ y = TOP
 heading(LX, y, LW, 1, "The setup", size=H1)
 y += 1.25
 
-bw, bh = 2.5, 1.2
+bw, bh = 2.5, 1.85
 g = (LW - 3 * bw) / 2
 sx, xx, dx = LX, LX + bw + g, LX + 2 * (bw + g)
 arc_y = y + 0.2
@@ -233,20 +233,20 @@ lbl.fill.solid()
 lbl.fill.fore_color.rgb = WHITE
 
 b1 = box(sx, dy, bw, bh, fill=LIGHT, line=INK, line_w=2.5, name="Simulator box")
-shape_text(b1, [[("LIBERO", {"bold": True})], [("simulated arm", {"size": 20})]], 24)
+shape_text(b1, [[("LIBERO", {"bold": True})], [("simulated", {"size": 22})], [("arm", {"size": 22})]], 28)
 b2 = box(xx, dy, bw, bh, fill=WHITE, line=GREY, line_w=5, name="X-VLA box")
-shape_text(b2, [[("X-VLA 0.9B", {"bold": True})], [("onboard, drives", {"size": 20})]], 24)
+shape_text(b2, [[("X-VLA 0.9B", {"bold": True})], [("onboard,", {"size": 22})], [("drives", {"size": 22})]], 28)
 b3 = box(dx, dy, bw, bh, fill=GOLD, line=BLACK, line_w=2.5, name="Decider box")
-shape_text(b3, [[("Decider", {"bold": True})], [("every 10 steps", {"size": 20})]], 24)
+shape_text(b3, [[("Decider", {"bold": True})], [("every", {"size": 22})], [("10 steps", {"size": 22})]], 28)
 arrow(sx + bw, dy + bh / 2, xx, dy + bh / 2)
 arrow(xx + bw, dy + bh / 2, dx, dy + bh / 2)
 
-ry = dy + bh + 0.85
+ry = dy + bh + 1.35
 b5 = box(dx, ry, bw, bh, fill=WHITE, line=INK, line_w=2.5, name="Network box")
-shape_text(b5, [[("Network", {"bold": True})], [("60 ms median,", {"size": 17})],
-                [("5% failures, retried", {"size": 17})]], 22, margin=0.06)
+shape_text(b5, [[("Network", {"bold": True})], [("60 ms median,", {"size": 19})],
+                [("5% failures,", {"size": 19})], [("retried", {"size": 19})]], 26, margin=0.06)
 b6 = box(xx, ry, bw, bh, fill=BLACK, line=BLACK, line_w=2.5, name="pi05 box")
-shape_text(b6, [[("π0.5 4.1B", {"bold": True})], [("as loaded, remote", {"size": 20})]], 24,
+shape_text(b6, [[("π0.5 4.1B", {"bold": True})], [("as loaded,", {"size": 22})], [("remote", {"size": 22})]], 28,
            color=WHITE)
 arrow(dx + bw / 2, dy + bh, dx + bw / 2, ry)
 textbox(dx + bw / 2 - 1.75, dy + bh + 0.2, 1.6, 0.45, [[("escalate", {"bold": True})]], size=22,
@@ -256,33 +256,42 @@ arrow(xx, ry + bh / 2, sx + bw / 2, ry + bh / 2, head=False)
 arrow(sx + bw / 2, ry + bh / 2, sx + bw / 2, dy + bh)
 textbox(sx + bw / 2 + 0.15, ry + bh / 2 - 0.5, 1.8, 0.45, [[("10 actions", {"bold": True})]],
         size=22, color=INK, name="pi05 actions label")
-y = ry + bh + 0.45
+y = ry + bh + 0.6
 
 textbox(LX, y, LW, 3.4, [
     [("Router", {"bold": True}), (" sees the observation; ", {}), ("cascader", {"bold": True}),
      (" also sees X-VLA's next 10 actions.", {})],
     [("Time limit 30 to 62 s per task; budget up to 26 calls.", {})],
-], size=30, bullets=True, space_after=8, name="Setup lines")
-y += 3.35
+], size=32, bullets=True, space_after=10, name="Setup lines")
+y += 3.0
 
 heading(LX, y, LW, 2, "The answer", size=H1)
 y += 1.25
 textbox(LX, y, LW, 21.8 - y, [
     [("Neither decider learned where a call helps.", {"bold": True})],
     [("Live, none beat X-VLA alone (378 to 398 vs 408).", {})],
-    [("Pre-planned main comparison: \u22120.007, the lowest of 10 training seeds.", {})],
-], size=B, bullets=True, space_after=14, name="Answer lines")
+    [("Our pre-planned head-to-head test: \u22120.007, within training noise.", {})],
+], size=38, bullets=True, space_after=20, name="Answer lines")
 
 # ---- CENTRE: one focal figure -------------------------------------------------
 y = TOP
 heading(CX, y, CW, 3, "Success against π0.5 use", size=H1)
 y += 1.3
 picture(FIG / "v2_focal.png", CX, y, CW, "Focal figure")
-y += fig_h("v2_focal.png", CW) + 0.2
-textbox(CX, y, CW, 1.4, [
+y += fig_h("v2_focal.png", CW) + 0.1
+textbox(CX, y, CW, 1.3, [
     [("A few random calls (12.5%) beat every learned decider; more calls run out of time.",
       {"bold": True})],
 ], size=B, name="Focal caption")
+y += 1.45
+textbox(CX, y, CW, 0.8, [[("Bunched calls lose to the time limit", {"bold": True})]], size=44,
+        color=BLACK, name="Timing heading")
+y += 0.85
+textbox(CX, y, CW, 0.45, [[("Successful episodes of 500. Hatched: no time limit. "
+                            "Solid: with the limit.", {})]], size=24, color=MUTED,
+        name="Timing key")
+y += 0.5
+picture(FIG / "v2_timing.png", CX, y, CW, "Timing figure")
 
 # ---- RIGHT: three takeaways ---------------------------------------------------
 y = TOP
@@ -306,53 +315,38 @@ def small(y, text, h=1.0):
 
 # 1
 statement(y, "The learned cascader lost to random calls at the same usage")
-y += 1.5
+y += 1.4
 big(y, "379 vs 416")
-y += 1.3
+y += 1.2
 small(y, "successful episodes of 500: cascader vs random calls at its usage (\u22127.4 points)")
-y += 1.95
+y += 1.45
 
 # 2
 statement(y, "Bunched calls run out of time")
-y += 0.9
-small(y, "Same number of calls. Episodes lost to the time limit:", h=0.55)
-y += 0.75
-scale = 5.6 / 36
-for lab, val, col in (("bunched", 36, RGBColor(0x6A, 0x3D, 0x9A)),
-                      ("spread at random", 4, RGBColor(0x00, 0x9E, 0x73))):
-    textbox(RX, y + 0.05, 3.0, 0.6, [[(lab, {"bold": True})]], size=28, color=INK,
-            anchor=MSO_ANCHOR.MIDDLE, name="Bar label " + lab)
-    box(RX + 3.1, y + 0.05, val * scale, 0.6, fill=col, name="Bar " + lab)
-    textbox(RX + 3.25 + val * scale, y - 0.05, 1.5, 0.8, [[(str(val), {"bold": True})]],
-            size=44, color=col, anchor=MSO_ANCHOR.MIDDLE, name="Bar value " + lab)
-    y += 0.95
-y += 0.75
+y += 0.8
+big(y, "36 vs 4", color=RGBColor(0x6A, 0x3D, 0x9A))
+y += 1.2
+small(y, "episodes lost to the time limit: the same number of calls, bunched vs spread")
+y += 1.45
 
 # 3
 statement(y, "More data made it call less, not measurably better")
-y += 1.5
+y += 1.4
 big(y, "379 → 428", color=RGBColor(0xB3, 0x59, 0x00))
-y += 1.3
+y += 1.2
 small(y, "after retraining on its own runs; random calls at the same rate: 419")
+y += 1.3
 
-nx = box(RX, 21.8 - 1.9, RW, 1.9, fill=GOLD, name="Next box")
+nx = box(RX, y, RW, 1.8, fill=GOLD, name="Next box")
 shape_text(nx, [[("Next: ", {"bold": True}),
                  ("learn a time-aware policy over whole episodes, not one call at a time.", {})]],
            34, color=BLACK, align=PP_ALIGN.LEFT, margin=0.3)
 
 # ---- footer -------------------------------------------------------------------
-FY = 22.15
-QS = 1.6
-if QR.exists():
-    picture(QR, 36 - M - QS, FY, QS, "QR code to repository")
-else:
-    ph = box(36 - M - QS, FY, QS, QS, fill=WHITE, line=RGBColor(0xC0, 0, 0), line_w=3,
-             name="QR placeholder")
-    shape_text(ph, [[("QR placeholder", {"bold": True})]], 18, color=RGBColor(0xC0, 0, 0))
-textbox(M, FY + 0.5, 30, 0.6, [
-    [("github.com/Aaron1776/vla-router", {"bold": True}),
-     ("        Data: course-restricted Drive link", {})],
-], size=30, color=INK, name="Footer repo")
+QS = 3.4
+picture(QR, 36 - M - QS, 24 - 0.4 - QS, QS, "QR code to repository")
+textbox(M, 22.95, 20, 0.6, [[("github.com/Aaron1776/vla-router", {"bold": True})]],
+        size=32, color=INK, name="Footer repo")
 
 prs.save(OUT)
 print("wrote", OUT)
