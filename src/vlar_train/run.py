@@ -41,9 +41,10 @@ from . import lam as LAM
 from . import stats as ST
 from .data import PointSet
 from .deciders import BRANCHES, DECIDERS, inputs, profile_of
-from .train import TrainConfig, constant_predictor, seed_for, train, unit_mean, weighted_bce
+from .train import TrainConfig, constant_predictor, member_seeds, seed_for, train_seeds, unit_mean, weighted_bce
 
 
+COLLECTORS_2X2 = ("router_hist", "cascader_hist")      # §9's collectors under the 2 x 2: the two history deciders
 POSITIVE = ST.POSITIVE      # a positive labelled point: p_2 − p_1 ≥ 1/3 under the decider's profile (amendment 63 (2))
 MIN_POSITIVES = 10          # fewer on the validation task: λ from cross-fitted predictions (amendment 63 (5))
 HALVES_SEED = 63            # base of the recorded seed that draws each fold's two halves
@@ -78,9 +79,9 @@ def cross_fitted_set(ps: PointSet, i: int, decider: str, cfg: TrainConfig, *, x,
     tr_task = task[tr]
     for k, (fit, held) in enumerate(((h["a"], h["b"]), (h["b"], h["a"]))):
         fit_rows, held_in_tr = tr & np.isin(task, fit), np.isin(tr_task, held)
-        aux = train(x[fit_rows], y[fit_rows], ym[fit_rows], x[va], y[va], ym[va],
-                    seed=seed_for(i, f"{decider}|lambda-fallback-aux{k}"), cfg=cfg,
-                    w_tr=ps.weight[fit_rows], w_va=w_va)
+        aux = train_seeds(x[fit_rows], y[fit_rows], ym[fit_rows], x[va], y[va], ym[va],
+                          seeds=member_seeds(i, f"{decider}|lambda-fallback-aux{k}", cfg.seeds), cfg=cfg,
+                          w_tr=ps.weight[fit_rows], w_va=w_va)
         p_tr[held_in_tr] = aux.predict(x[tr][held_in_tr])
     p = np.concatenate([p_tr, pv])
     yy, mm = np.concatenate([y[tr], y[va]]), np.concatenate([ym[tr], ym[va]])
@@ -118,9 +119,10 @@ def run_fold_decider(ps: PointSet, i: int, decider: str, out: Optional[Path], cf
     tr, va, te = (m[k] & keep for k in ("train", "val", "test"))
     d = None if out is None else out / f"fold{i}" / decider
     w_tr, w_va = unit_mean(ps.weight[tr], int(tr.sum())), unit_mean(ps.weight[va], int(va.sum()))   # amendment 57 (3)
-    model = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], seed=seed_for(i, decider), cfg=cfg,
-                  ckpt_dir=None if d is None else d / "checkpoints", w_tr=w_tr, w_va=w_va)
-    pv = model.predict(x[va])
+    model = train_seeds(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], seeds=member_seeds(i, decider, cfg.seeds), cfg=cfg,
+                        ckpt_dir=None if d is None else d / "checkpoints", w_tr=w_tr, w_va=w_va)
+    pv = model.predict(x[va])                               # the mean over the training seeds: λ is chosen on it
+    val_loss = model.val_loss(x[va], y[va], ym[va], w_va)
     both = (ym[va][:, 0] > 0) & (ym[va][:, 1] > 0)          # λ needs labels of branches 1 and 2 at the point
     pos_va = positives(y[va], ym[va])
     n_pos = int(pos_va.sum())
@@ -140,9 +142,14 @@ def run_fold_decider(ps: PointSet, i: int, decider: str, out: Optional[Path], cf
     const = constant_predictor(y[tr], ym[tr], w_tr)
     base_val = weighted_bce(const, y[va], ym[va], w_va)
     baseline = {"p": [float(v) for v in const], "train_loss": weighted_bce(const, y[tr], ym[tr], w_tr),
-                "val_loss": base_val, "val_loss_minus_baseline": model.val_loss[model.best_epoch] - base_val}
+                "val_loss": base_val, "val_loss_minus_baseline": val_loss - base_val}
+    one = len(model.members) == 1
     res = {"fold": i, "decider": decider, "profile": prof, "width": int(x.shape[1]), "best_epoch": model.best_epoch,
-           "val_loss": model.val_loss[model.best_epoch], "epochs_run": len(model.val_loss), "baseline": baseline,
+           "val_loss": val_loss, "epochs_run": model.epochs_run[0] if one else max(model.epochs_run),
+           "training_seeds": {"seeds": model.seeds, "best_epochs": model.best_epochs,
+                              "val_loss": model.member_val_loss, "epochs_run": model.epochs_run,
+                              "averaged": "predicted probabilities"},
+           "baseline": baseline,
            "points": {"train": int(tr.sum()), "val": int(va.sum()), "test": int(te.sum()),
                       "excluded": int((~keep).sum())},
            "data": data, "lambda": lam}
@@ -151,7 +158,7 @@ def run_fold_decider(ps: PointSet, i: int, decider: str, out: Optional[Path], cf
         (d / "result.json").write_text(json.dumps(res, indent=1, default=float))
         if te.any():
             np.savez(d / "test_predictions.npz", p=model.predict(x[te]), y=y[te], mask=ym[te], weight=ps.weight[te],
-                     episode=ps.episode[te], p_constant=const,
+                     episode=ps.episode[te], p_constant=const, can_escalate=ps.can_escalate[te],
                      snapshot_id=np.array([s for s, k in zip(ps.snapshot_id, te) if k]))
     return res
 
@@ -190,35 +197,90 @@ def _range(s: str) -> list[int]:
 def main(argv: Optional[Sequence[str]] = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m vlar_train")
     ap.add_argument("--records", help="local copy of the bucket (records/runs, events, points)")
-    ap.add_argument("--label-map", help="the branch planner's label map (JSON)")
+    ap.add_argument("--label-map", nargs="+", help="the branch planner's label map (JSON); several files, one per "
+                    "tranche, are merged, and refused if they disagree about a point")
+    ap.add_argument("--inclusion", default=None,
+                    help="the file of re-drawn inclusion probabilities (the final tier extended batch A's draw): "
+                         "every labelled base point takes its π from it, and one that is missing stops the run")
+    ap.add_argument("--dry-run-without-inclusion", action="store_true",
+                    help="dry runs only: load records without the inclusion file, with every weight from its label "
+                         "map (records that are not the Phase 1 collection, such as a pipeline dry run's own)")
     ap.add_argument("--synthetic", action="store_true", help="dry run on synthetic points")
     ap.add_argument("--out", required=True)
     ap.add_argument("--folds", default="0-9")
-    ap.add_argument("--deciders", default=",".join(DECIDERS))
+    ap.add_argument("--deciders", default=None,
+                    help="default: the four deciders of §8, or with --variants 2x2 that analysis's four")
+    ap.add_argument("--variants", choices=["2x2"], default=None,
+                    help="2x2: also register the planned memory by X-VLA-information analysis (`variants`): "
+                         "router_hist and cascader_hist, with their history inputs; the §8 deciders are unchanged")
+    ap.add_argument("--collectors", default=None, metavar="CV_OUT",
+                    help="train §9's DAgger collectors instead of the folds: on all tasks, at the median stopping "
+                         "epoch and median λ of their folds under CV_OUT, with that run's settings (`collectors`); "
+                         "with --variants 2x2 they are router_hist and cascader_hist")
     ap.add_argument("--epochs", type=int, default=TrainConfig.epochs)
+    ap.add_argument("--seeds", type=int, default=TrainConfig.seeds,
+                    help="training seeds per decider; their predicted probabilities are averaged, and λ is chosen "
+                         "on the averaged validation predictions (every decider alike)")
     ap.add_argument("--max-rate", type=float, default=LAM.MAX_RATE,
                     help="λ: highest escalation rate a candidate may have (§8; default the π0.5 budget's share, §4)")
     ap.add_argument("--min-episodes", type=int, default=LAM.MIN_EPISODES,
                     help="λ: distinct episodes that must support a chosen λ (1: §8's rule exactly)")
     a = ap.parse_args(argv)
+    history: tuple = ()
+    if a.variants == "2x2":
+        from . import variants as V
+        V.install()
+        history = V.HISTORY
+    if a.collectors and not a.deciders and a.variants != "2x2":
+        ap.error("--collectors needs --deciders (or --variants 2x2: router_hist and cascader_hist)")
+    deciders = a.deciders.split(",") if a.deciders else \
+        list(COLLECTORS_2X2 if a.collectors else V.TWO_BY_TWO) if a.variants == "2x2" else list(DECIDERS)
     if a.synthetic:
         from .data import synthetic
         ps = synthetic()
+        print("synthetic points: a dry run, no inclusion file applies")
+        if history:                                # shapes only: synthetic points have no episode to walk
+            ps = V.synthetic_two_by_two(ps)
     else:
         if not (a.records and a.label_map):
             ap.error("give --records and --label-map (or --synthetic)")
+        if a.inclusion and a.dry_run_without_inclusion:
+            ap.error("give --inclusion or --dry-run-without-inclusion, not both")
+        if not (a.inclusion or a.dry_run_without_inclusion):
+            ap.error("records need --inclusion (the re-drawn inclusion probabilities of batch A and the final tier): "
+                     "without it batch A's weights would be the stale ones. A dry run on records that are not the "
+                     "Phase 1 collection may pass --dry-run-without-inclusion")
         from .data import from_records
-        ps = from_records(a.records, a.label_map)   # seeds from each label entry (amendment 49)
+        ps = from_records(a.records, a.label_map, history=history,   # seeds from each label entry (amendment 49)
+                          **({"inclusion": a.inclusion} if a.inclusion else {}))
         rep = ps.report
+        if "inclusion" in rep:
+            print("inclusion probabilities:", rep["inclusion"])
+        else:
+            print("DRY RUN WITHOUT THE INCLUSION FILE: every weight is from its label map's own inclusion "
+                  "probability. Not valid for the Phase 1 collection")
+            ps.report["dry_run_without_inclusion"] = True
+        for f in rep.get("label_maps", []):
+            print(f"label map {f['file']}: {f['entries']} entries ({f['already_held']} already in an earlier map)")
         print(f"points: {rep['points']} of {rep['label_entries']} label entries; left out: {len(rep['incomplete'])} "
               f"incomplete (a branch seed without a finished run), {len(rep['no_points_row'])} without a points row")
         for row in rep["incomplete"][:20]:
             print("  incomplete:", row["snapshot_id"], "missing", ", ".join(row["missing"]))
         if rep["incomplete"]:
             print("  the remaining points' inclusion probabilities are no longer exact (amendment 65 (6))")
-    s = run_cv(ps, folds=_range(a.folds), deciders=a.deciders.split(","), out=Path(a.out),
-               cfg=TrainConfig(epochs=a.epochs), max_rate=a.max_rate, min_episodes=a.min_episodes)
-    for d in a.deciders.split(","):
+    if a.variants == "2x2":                        # before anything is trained: the four variants are on the same
+        from .benefit import check_same_profiles   # rows only if the two profiles agree at every point
+        print("profile check:", check_same_profiles(ps))
+    if a.collectors:
+        from . import collectors as C
+        for d, c in C.run(ps, a.collectors, deciders, Path(a.out)).items():
+            print(f"collector {d}: stopping epoch {c['stop_epoch']} (median {c['median_best_epoch']}, rounded "
+                  f"{c['rounding']}), λ {c['lambda']}{' (NEVER ESCALATES)' if c['never_escalates'] else ''}, "
+                  f"{len(c['seeds'])} seeds, {c['points']['trained_on']} points of tasks {c['points']['tasks']}")
+        return
+    s = run_cv(ps, folds=_range(a.folds), deciders=deciders, out=Path(a.out),
+               cfg=TrainConfig(epochs=a.epochs, seeds=a.seeds), max_rate=a.max_rate, min_episodes=a.min_episodes)
+    for d in deciders:
         print(d, s[d])
 
 
