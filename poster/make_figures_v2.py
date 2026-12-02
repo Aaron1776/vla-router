@@ -114,6 +114,42 @@ def fig_timing(w=15.1, h=4.6):
     print("wrote", OUT / "v2_timing.png")
 
 
+def fig_dagger(w=10.1, h=3.9):
+    """DAgger, README 5.5: round 1 379; full round seed 0 428, seed 1 428;
+    X2 random at seed 0's per-task rates 419; X-VLA alone 408."""
+    fig, ax = plt.subplots(figsize=(w, h))
+    labels = ["before", "after DAgger\nseed 0", "after DAgger\nseed 1",
+              "random calls,\nsame rate"]
+    vals = [379, 428, 428, 419]
+    cols = [CASC_H, CASC_H, CASC_H, RANDOM]
+    base = 350
+    for i, (v, c) in enumerate(zip(vals, cols)):
+        if i == 3:
+            ax.bar(i, v - base, bottom=base, width=0.62, color="white", edgecolor=c,
+                   linewidth=3, hatch="//")
+        else:
+            ax.bar(i, v - base, bottom=base, width=0.62, color=c, alpha=0.55 if i == 0 else 1)
+        ax.text(i, v + 2, str(v), ha="center", va="bottom", fontsize=BASE + 4,
+                fontweight="bold", color=c)
+    ax.axhline(408, color=XVLA, linestyle="--", linewidth=2.5)
+    ax.text(-0.42, 410, "X-VLA alone 408", ha="left", va="bottom", fontsize=BASE - 10,
+            color=INK)
+    ax.set_ylim(base, 450)
+    ax.set_yticks([350, 400])
+    ax.tick_params(axis="y", labelsize=BASE - 10)
+    ax.set_xticks(range(4))
+    ax.set_xticklabels(labels, fontsize=BASE - 10)
+    ax.tick_params(axis="x", length=0)
+    ax.text(3.45, 448, "axis starts at 350", ha="right", va="top", fontsize=BASE - 12,
+            color=MUTED, style="italic")
+    fig.subplots_adjust(left=0.08, right=0.99, top=0.97, bottom=0.25)
+    fig.savefig(OUT / "v2_dagger.png", dpi=300, facecolor="white")
+    fig.savefig(OUT / "v2_dagger.svg", facecolor="white")
+    plt.close(fig)
+    print("wrote", OUT / "v2_dagger.png")
+
+
 if __name__ == "__main__":
     fig_focal()
     fig_timing()
+    fig_dagger()

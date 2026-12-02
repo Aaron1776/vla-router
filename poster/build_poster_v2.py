@@ -330,12 +330,12 @@ small(y, "episodes lost to the time limit: the same number of calls, bunched vs 
 y += 1.45
 
 # 3
-statement(y, "More data made it call less, not measurably better")
-y += 1.4
-big(y, "379 → 428", color=RGBColor(0xB3, 0x59, 0x00))
-y += 1.2
-small(y, "after retraining on its own runs; random calls at the same rate: 419")
-y += 1.3
+textbox(RX, y, RW, 2.1, [[("DAgger (retraining on its own runs) made it call less, not "
+                          "measurably better", {"bold": True})]], size=40, color=BLACK,
+        name="Takeaway DAgger")
+y += 2.05
+picture(FIG / "v2_dagger.png", RX, y, RW, "DAgger chart")
+y += fig_h("v2_dagger.png", RW) + 0.3
 
 nx = box(RX, y, RW, 1.8, fill=GOLD, name="Next box")
 shape_text(nx, [[("Next: ", {"bold": True}),
@@ -343,8 +343,8 @@ shape_text(nx, [[("Next: ", {"bold": True}),
            34, color=BLACK, align=PP_ALIGN.LEFT, margin=0.3)
 
 # ---- footer -------------------------------------------------------------------
-QS = 3.4
-picture(QR, 36 - M - QS, 24 - 0.4 - QS, QS, "QR code to repository")
+QS = 1.6
+picture(QR, 36 - M - QS, 22.15, QS, "QR code to repository")
 textbox(M, 22.95, 20, 0.6, [[("github.com/Aaron1776/vla-router", {"bold": True})]],
         size=32, color=INK, name="Footer repo")
 
