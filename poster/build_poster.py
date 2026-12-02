@@ -47,7 +47,7 @@ def runs(par, parts, size, color=INK, bold=False):
         r = par.add_run()
         r.text = text
         f = r.font
-        f.name = FONT
+        f.name = o.get("font", FONT)
         f.size = Pt(o.get("size", size))
         f.bold = o.get("bold", bold)
         f.italic = o.get("italic", False)
@@ -305,17 +305,23 @@ textbox(LX, y, LW, 2.0, [
      (", cascader_hist ", {}), ("379", {"bold": True}),
      (" vs X-VLA alone 408 (π0.5 451).", {})],
 ], size=26, bullets=True, space_after=6, name="Registered bullets")
-y += 2.3
+y += 2.05
 picture(FIG / "fig_a_offline.png", LX, y, LW, "Figure A offline")
-y += fig_h("fig_a_offline.png", LW) + 0.1
+y += fig_h("fig_a_offline.png", LW) + 0.05
 q = box(LX, y, LW, BOTTOM - y, fill=LIGHT, line=BLACK, line_w=2, name="Primary quote")
+MONO = {"font": "Courier New", "size": 17}
 shape_text(q, [
-    [("Amendment 78 primary, verbatim:", {"bold": True, "size": 22, "color": MUTED})],
-    [("[PLACEHOLDER: exact PRIMARY and VERDICT lines from benefit.txt, pending "
-      "from the sealed runner]", {"bold": True, "color": RGBColor(0xC0, 0x00, 0x00)})],
-    [("Beside it (exploratory): 10 training-seed sets give mean +0.0009, SD 0.0035; "
-      "the registered value is the lowest.", {"size": 22})],
-], 24, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.MIDDLE, margin=0.22)
+    [("Amendment 78 output, verbatim (benefit.txt)", {"bold": True, "size": 22, "color": MUTED})],
+    [("PRIMARY: xvla_given_memory, gain_at_10: -0.0069 [-0.0159, -0.0003]", MONO)],
+    [("VERDICT: reversed (supported: the 95% interval lies above zero; reversed: below zero; "
+      "not shown: zero inside the interval, or no interval)", MONO)],
+    [("every other number is secondary, with no correction for multiple comparisons; "
+      "intervals reported: 64", MONO)],
+    [("xvla_given_memory = cascader_hist minus router_hist", {"size": 22, "bold": True})],
+    [("Exploratory: 10 training-seed sets give mean +0.0009, SD 0.0035; "
+      "the registered value is the lowest.", {"size": 20})],
+], 22, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, margin=0.2)
+q.text_frame.margin_top = Inches(0.1)
 
 # ---- CENTRE column ------------------------------------------------------------
 y = TOP

@@ -75,7 +75,7 @@ def ygrid(ax):
 # Benefit AUROC: README 5.1 ("0.497, 0.498, 0.483 and 0.502 in the same order")
 # Seed sets of the primary: README 5.1 (ten values, registered one first).
 # Registered primary and interval: README 5.1 quote.
-def fig_offline(w=10.2, h=4.3):
+def fig_offline(w=10.2, h=3.6):
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(w, h),
                                  gridspec_kw={"width_ratios": [1.1, 1], "wspace": 1.0})
     # Registered excess over random escalation at 10%, README 5.1 second table.
@@ -96,7 +96,7 @@ def fig_offline(w=10.2, h=4.3):
     a1.set_yticks(y)
     a1.set_yticklabels(names, fontsize=BASE - 4)
     a1.text(-0.0185, -0.75, "every interval includes zero", ha="left", va="bottom",
-            fontsize=BASE - 6, color=MUTED, style="italic")
+            fontsize=BASE - 9, color=MUTED, style="italic")
     a1.set_title("Gain over random calls\nat 10% (registered)", loc="left", fontsize=BASE - 3,
                  fontweight="bold", x=-0.95)
     a1.xaxis.grid(True, color=GRID, linewidth=1.2)
@@ -123,7 +123,7 @@ def fig_offline(w=10.2, h=4.3):
     a2.set_ylabel("gain at 10%")
     a2.set_title("Primary, 10 seed sets\n(exploratory)", loc="left", fontsize=BASE - 3, fontweight="bold", x=-0.6)
     ygrid(a2)
-    fig.subplots_adjust(left=0.33, right=0.97, top=0.8, bottom=0.13)
+    fig.subplots_adjust(left=0.33, right=0.97, top=0.78, bottom=0.14)
     save(fig, "fig_a_offline")
 
 
