@@ -695,7 +695,7 @@ in `References/`.
   (`2x2-second-opinion.md`, `2x2-learning-plan.md`, `2x2-learning-curve.md`, `dagger-alternatives-review.md`);
   design studies (`cascader-signal-study.md`, `cascader-intent-screen.md`); platform findings
   (`pi05-batch4-diagnosis.md`, `msaa-determinism-second-opinion.md`); `dryrun-writeup.md`; and `dagger-round.md`
-  (on branch `dagger-round` until merged).
+  (from branch `dagger-round`).
 - [docs/cascader-design.md](docs/cascader-design.md), [docs/label-split-review.md](docs/label-split-review.md):
   design reasoning.
 - [docs/poster-outline.md](docs/poster-outline.md): the poster skeleton and the list of figures.
