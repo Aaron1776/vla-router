@@ -6,6 +6,9 @@ seed members from cascader-2x2 3094f4a) is imported from the source mounted over
   every member's checkpoint at its own best epoch (`checkpoints/seed<k>/epochNNN.pt`, or `checkpoints/epochNNN.pt`
   for a one-member fold: weights, the training points' mean and std, n_in, hidden sizes). The decider's
   probabilities are the members' mean, computed as `vlar_train.train.Averaged.predict` does.
+- `TrainedDecider.load_collector(dir, min_members=...)`: a §9 DAgger collector (`vlar_train.collectors`:
+  `collector.json`, with its decider, λ (the folds' median) and stopping epoch, and `checkpoints/seed<k>/`), every
+  member at the stopping epoch (a collector has no early stopping: the member is the model after that epoch).
 - `RandomDecider(decider, seed)`: the same model shape with random weights, mean 0, std 1 and λ 0: a dummy for the
   smoke test that still exercises every input column.
 - Inputs: `columns(obs)` builds the decider's point columns from `observe()` with the keys and scales of
@@ -135,6 +138,11 @@ class _Decider:
 
 class TrainedDecider(_Decider):
     @classmethod
+    def load_collector(cls, coll_dir: str | Path, *, min_members: int = 1) -> "TrainedDecider":
+        """A §9 DAgger collector (`_load_collector`)."""
+        return _load_collector(cls, coll_dir, min_members=min_members)
+
+    @classmethod
     def load(cls, fold_dir: str | Path, *, min_members: int = 1) -> "TrainedDecider":
         """Every training-seed member of a `vlar_train` fold (`result.json` `training_seeds`; checkpoints in
         `checkpoints/seed<k>/` with several members, in `checkpoints/` with one), each at its own best epoch.
@@ -175,6 +183,50 @@ class TrainedDecider(_Decider):
         return cls(members, res["decider"], math.inf if lam is None else lam,
                    {"source": str(d), "fold": res.get("fold"), "best_epoch": res["best_epoch"],
                     "members": n, "training_seeds": seeds, "member_best_epochs": epochs})
+
+
+def _lambda(v) -> float:
+    """λ as `vlar_train` writes it: a number, None or the string "Infinity" (strict JSON) for "never escalate"."""
+    if v is None or (isinstance(v, str) and v.strip().lower() in ("infinity", "inf")):
+        return math.inf
+    return float(v)
+
+
+def _load_members(paths: list[Path], decider: str) -> list:
+    import torch
+    from vlar_train import deciders as D
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        raise ValueError(f"{len(missing)} of {len(paths)} member checkpoints missing, e.g. {missing[0]}")
+    want = sum(column_width(c) for c in D.COLUMNS[decider]) + 1
+    members = []
+    for p in paths:
+        ck = torch.load(p, map_location="cpu", weights_only=False)      # a local file this project wrote
+        if int(ck["n_in"]) != want:
+            raise ValueError(f"{p}: the checkpoint takes {ck['n_in']} inputs, {decider}'s columns give {want}")
+        model = D.make_model(int(ck["n_in"]), tuple(ck["hidden"]))
+        model.load_state_dict(ck["state"]); model.eval()
+        members.append((model, np.asarray(ck["mean"]), np.asarray(ck["std"])))
+    return members
+
+
+def _load_collector(cls, coll_dir: str | Path, *, min_members: int = 1) -> "TrainedDecider":
+    """A §9 collector (`vlar_train.collectors`): `collector.json` (decider, λ, stopping epoch, seeds) and each
+    member's checkpoint at the stopping epoch (`checkpoints/seed<k>/epochNNN.pt`). Refuses fewer members than
+    `min_members`, a missing checkpoint and a member whose input count is not the variant's columns + 1."""
+    d = Path(coll_dir)
+    res = json.loads((d / "collector.json").read_text())
+    decider = res["decider"]
+    ensure_decider(decider)
+    seeds = list(res.get("seeds") or [])
+    if len(seeds) < max(1, min_members):
+        raise ValueError(f"{d}: collector with {len(seeds)} member(s), {min_members} required")
+    stop = int(res["stop_epoch"])
+    paths = [d / "checkpoints" / f"seed{k}" / f"epoch{stop:03d}.pt" for k in range(len(seeds))]
+    return cls(_load_members(paths, decider), decider, _lambda(res["lambda"]),
+               {"source": str(d), "collector": True, "stop_epoch": stop, "members": len(seeds),
+                "training_seeds": seeds, "median_best_epoch": res.get("median_best_epoch")})
+
 
 
 class RandomDecider(_Decider):
