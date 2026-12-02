@@ -138,8 +138,6 @@ def fig_dagger(w=10.1, h=5.9):
             ax.bar(i, v - base, bottom=base, width=0.58, color=c, alpha=0.55 if i == 0 else 1)
         ax.text(i, v + 2, str(v), ha="center", va="bottom", fontsize=BASE + 4,
                 fontweight="bold", color=c)
-    ax.text(1, 352, "2 training\nseeds,\nboth 428", ha="center", va="bottom",
-            fontsize=BASE - 12, color="white")
     ax.axhline(408, color=XVLA, linestyle="--", linewidth=2.5)
     ax.text(-0.42, 410, "X-VLA alone 408", ha="left", va="bottom", fontsize=BASE - 10,
             color=INK)
@@ -150,8 +148,6 @@ def fig_dagger(w=10.1, h=5.9):
     ax.set_xticks(range(3))
     ax.set_xticklabels(labels, fontsize=BASE - 9)
     ax.tick_params(axis="x", length=0)
-    ax.text(-0.45, 449, "axis starts at 350", ha="left", va="top", fontsize=BASE - 12,
-            color=MUTED, style="italic")
 
     # paired interval strip
     ai.axvline(0, color=INK, linewidth=2)
@@ -163,11 +159,8 @@ def fig_dagger(w=10.1, h=5.9):
     ai.set_yticks([])
     ai.set_ylim(-1, 1.2)
     ai.spines["left"].set_visible(False)
-    ai.set_xlabel("percentage points (of 500 episodes)", fontsize=BASE - 11, labelpad=2)
-    ai.set_title("after DAgger (seed 0) minus random, same scenes: +1.8 [\u22121.2, +4.8]",
-                 fontsize=BASE - 10, loc="left", x=-0.06, pad=8, fontweight="bold")
-    ai.text(5.95, 0.75, "interval includes 0: no detectable difference", ha="right",
-            va="center", fontsize=BASE - 11, color=MUTED, style="italic")
+    ai.set_title("After DAgger minus random: no detectable difference.",
+                 fontsize=BASE - 8, loc="left", x=-0.06, pad=8, fontweight="bold")
     fig.subplots_adjust(left=0.08, right=0.98, top=0.97, bottom=0.13)
     fig.savefig(OUT / "v2_dagger.png", dpi=300, facecolor="white")
     fig.savefig(OUT / "v2_dagger.svg", facecolor="white")
