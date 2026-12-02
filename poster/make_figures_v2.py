@@ -80,7 +80,7 @@ def fig_focal(w=15.1, h=9.2):
     print("wrote", OUT / "v2_focal.png")
 
 
-def fig_timing(w=15.1, h=4.6):
+def fig_timing(w=15.1, h=5.0):
     """Simplified 'same calls, different timing' (README 5.3: R1, R2, R4)."""
     from make_figures import R1C
     fig, ax = plt.subplots(figsize=(w, h))
@@ -96,18 +96,23 @@ def fig_timing(w=15.1, h=4.6):
                edgecolor=cols[i], linewidth=3, hatch="//")
         ax.bar(i + bw / 2, within[i] - base, bottom=base, width=bw, color=cols[i])
         ax.text(i - bw / 2, nolim[i] + 1.5, str(nolim[i]), ha="center", va="bottom",
-                fontsize=BASE - 6, color=INK)
+                fontsize=BASE - 2, color=INK)
         ax.text(i + bw / 2, within[i] + 1.5, str(within[i]), ha="center", va="bottom",
-                fontsize=BASE - 6, color=INK)
-        ax.text(i, nolim[i] + 9, f"\u2212{nolim[i] - within[i]}", ha="center", va="bottom",
-                fontsize=BASE + 20, fontweight="bold", color=cols[i])
+                fontsize=BASE - 2, color=INK, fontweight="bold")
     ax.set_xlim(-0.5, 2.5)
-    ax.set_ylim(base, 492)
+    ax.set_ylim(base, 468)
+    from matplotlib.patches import Patch
+    handles = [Patch(facecolor="white", edgecolor=INK, hatch="//", linewidth=2.5,
+                     label="no time limit"),
+               Patch(facecolor="#555555", edgecolor="#555555", label="with time limit")]
+    ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2,
+              frameon=False, fontsize=BASE - 2, handlelength=2.2, handleheight=1.2,
+              columnspacing=2.5)
     ax.set_yticks([380, 420, 460])
     ax.set_xticks(range(3))
     ax.set_xticklabels(labels, fontsize=BASE - 6)
     ax.tick_params(axis="x", length=0)
-    fig.subplots_adjust(left=0.07, right=0.99, top=0.97, bottom=0.27)
+    fig.subplots_adjust(left=0.07, right=0.99, top=0.84, bottom=0.25)
     fig.savefig(OUT / "v2_timing.png", dpi=300, facecolor="white")
     fig.savefig(OUT / "v2_timing.svg", facecolor="white")
     plt.close(fig)

@@ -287,8 +287,7 @@ y += 1.45
 textbox(CX, y, CW, 0.8, [[("Bunched calls lose to the time limit", {"bold": True})]], size=44,
         color=BLACK, name="Timing heading")
 y += 0.85
-textbox(CX, y, CW, 0.45, [[("Successful episodes of 500. Hatched: no time limit. "
-                            "Solid: with the limit.", {})]], size=24, color=MUTED,
+textbox(CX, y, CW, 0.45, [[("Successful episodes of 500.", {})]], size=24, color=MUTED,
         name="Timing key")
 y += 0.5
 picture(FIG / "v2_timing.png", CX, y, CW, "Timing figure")
@@ -313,34 +312,36 @@ def small(y, text, h=1.0):
     textbox(RX, y, RW, h, [[(text, {})]], size=30, color=MUTED, name="Note " + text[:20])
 
 
+GAPR = 1.0  # spacing between takeaways, balanced so the Next box ends near 21.8 in
+
 # 1
 statement(y, "The learned cascader lost to random calls at the same usage")
 y += 1.4
 big(y, "379 vs 416")
 y += 1.2
 small(y, "successful episodes of 500: cascader vs random calls at its usage (\u22127.4 points)")
-y += 1.45
+y += 1.0 + GAPR
 
 # 2
 statement(y, "Bunched calls run out of time")
 y += 0.8
-big(y, "36 vs 4", color=RGBColor(0x6A, 0x3D, 0x9A))
-y += 1.2
-small(y, "episodes lost to the time limit: the same number of calls, bunched vs spread")
-y += 1.45
+small(y, "Same number of calls: bunched early calls lost far more episodes to the time "
+         "limit than calls spread at random (chart below the main figure).", h=1.5)
+y += 1.45 + GAPR
 
 # 3
-textbox(RX, y, RW, 2.1, [[("DAgger (retraining on its own runs) made it call less, not "
-                          "measurably better", {"bold": True})]], size=40, color=BLACK,
+textbox(RX, y, RW, 1.4, [[("DAgger (retraining on its own runs) made it call less, "
+                          "not better", {"bold": True})]], size=40, color=BLACK,
         name="Takeaway DAgger")
-y += 2.05
+y += 1.45
 picture(FIG / "v2_dagger.png", RX, y, RW, "DAgger chart")
-y += fig_h("v2_dagger.png", RW) + 0.3
+y += fig_h("v2_dagger.png", RW) + 0.4
 
 nx = box(RX, y, RW, 1.8, fill=GOLD, name="Next box")
 shape_text(nx, [[("Next: ", {"bold": True}),
                  ("learn a time-aware policy over whole episodes, not one call at a time.", {})]],
            34, color=BLACK, align=PP_ALIGN.LEFT, margin=0.3)
+print("Next box ends at", round(y + 1.8, 2))
 
 # ---- footer -------------------------------------------------------------------
 QS = 1.6
