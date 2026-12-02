@@ -565,8 +565,8 @@ not be related.
 
 ## 6. How to reproduce
 
-This section assumes the working branches are merged into `main` (pending Miguel's agreement; until then each row
-is a branch of this repository at the commit shown).
+The working branches are merged into `main`. Where branches touched the same files, each result's code is its cited
+commit below, not `main`; the commits that the amendment log cites are tagged.
 
 | Branch | Commit | Contents |
 | --- | --- | --- |
