@@ -12,10 +12,14 @@ torch = pytest.importorskip("torch")
 
 from vlar_train import data as D  # noqa: E402
 from vlar_train import folds as F  # noqa: E402
+from vlar_train import history as H  # noqa: E402
 from vlar_train import lam as LAM  # noqa: E402
+from vlar_train import deciders as DC  # noqa: E402
 from vlar_train.deciders import COLUMNS, DECIDERS, FORBIDDEN_FOR_ROUTER, inputs, width  # noqa: E402
+from vlar_train import run as R  # noqa: E402
+from vlar_train import stats as ST  # noqa: E402
 from vlar_train.run import run_cv  # noqa: E402
-from vlar_train.train import TrainConfig, seed_for, train  # noqa: E402
+from vlar_train.train import TrainConfig, constant_predictor, seed_for, train, weighted_bce  # noqa: E402
 
 FAST = TrainConfig(epochs=12, patience=4, batch=64, hidden=(64, 32))
 
@@ -101,7 +105,7 @@ def test_cross_validation_drops_excluded_points_and_records_everything(ps, tmp_p
     assert full["points"]["excluded"] == 0
     assert (tmp_path / "fold3" / "cascader_full" / "result.json").exists()
     assert (tmp_path / "fold3" / "cascader_full" / "test_predictions.npz").exists()
-    assert set(s["router"]) == {"median_best_epoch", "median_lambda"}
+    assert {"median_best_epoch", "median_lambda"} <= set(s["router"])
 
 
 def test_records_plumbing():
@@ -187,3 +191,600 @@ def test_absent_branch_labels_are_masked_out_of_training(ps):
                      ps.excluded)
     yt, mt = nan.targets("router")
     assert (mt[absent, 2] == 0).all() and (yt[absent, 2] == 0).all() and (mt[~absent] == ym[~absent]).all()
+
+
+def test_weights_of_one_reproduce_unweighted_training_bit_for_bit(ps):
+    """Amendment 57 (4): with every weight 1, training reproduces unweighted training bit for bit (predictions and
+    the whole validation-loss history), also when the equal weights come in another scale (normalised to mean 1)."""
+    m = F.masks(ps.task, 0)
+    x = inputs(ps.cols, ps.remaining_s["router"], "router")
+    y, ym = ps.targets("router")
+    ym = ym.copy()
+    ym[:, 2:] = 0.0                                           # b1 and b2 only, as in Phase 1
+    tr, va = m["train"], m["val"]
+    kw = dict(seed=seed_for(0, "router"), cfg=FAST)
+    plain = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], **kw)
+    ones = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], w_tr=np.ones(tr.sum()), w_va=np.ones(va.sum()), **kw)
+    scaled = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], w_tr=np.full(tr.sum(), 8.0),
+                   w_va=np.full(va.sum(), 0.25), **kw)
+    for other in (ones, scaled):
+        assert np.array_equal(other.predict(x[va]), plain.predict(x[va])) and other.val_loss == plain.val_loss
+        assert other.best_epoch == plain.best_epoch
+
+
+def test_the_weighted_loss_is_bce_times_mask_times_w_over_the_sum_of_mask_times_w():
+    """Amendment 57 (4), on numbers worked by hand: two rows, two labelled heads in the first, one in the second."""
+    from vlar_train.train import _loss
+    logits = torch.tensor([[0.0, 2.0], [-1.0, 0.5]])
+    y = torch.tensor([[1.0, 0.0], [1 / 3, 1.0]])
+    mask = np.array([[1.0, 1.0], [1.0, 0.0]], dtype=np.float32)
+    w = np.array([0.5, 1.5], dtype=np.float32)
+    bce = lambda z, t: -(t * math.log(1 / (1 + math.exp(-z))) + (1 - t) * math.log(1 - 1 / (1 + math.exp(-z))))
+    want = (0.5 * bce(0.0, 1.0) + 0.5 * bce(2.0, 0.0) + 1.5 * bce(-1.0, 1 / 3)) / (0.5 + 0.5 + 1.5)
+    got = float(_loss(logits, y, torch.from_numpy(mask * w[:, None]), 0.5))
+    assert got == pytest.approx(want, rel=1e-6)
+    assert float(_loss(logits, y, torch.zeros(2, 2), 0.5)) == 0.0          # nothing labelled: no loss, no division by 0
+
+
+def test_weights_change_training_and_early_stopping(ps):
+    m = F.masks(ps.task, 0)
+    x = inputs(ps.cols, ps.remaining_s["router"], "router")
+    y, ym = ps.targets("router")
+    tr, va = m["train"], m["val"]
+    kw = dict(seed=seed_for(0, "router"), cfg=FAST)
+    plain = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], **kw)
+    w = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], w_tr=ps.weight[tr], w_va=ps.weight[va], **kw)
+    assert not np.array_equal(w.predict(x[va]), plain.predict(x[va]))
+    only_val = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], w_va=ps.weight[va], **kw)
+    assert only_val.val_loss != plain.val_loss                # the stopping loss is the weighted one
+    # the weighted validation loss, recomputed from the stopped model's predictions
+    p = np.clip(w.predict(x[va]), 1e-7, 1 - 1e-7)
+    wv = ps.weight[va] / ps.weight[va].mean()
+    bce = -(y[va] * np.log(p) + (1 - y[va]) * np.log(1 - p)) * ym[va] * wv[:, None]
+    assert w.val_loss[w.best_epoch] == pytest.approx(bce.sum() / (ym[va] * wv[:, None]).sum(), rel=1e-4)
+    with pytest.raises(ValueError, match="weights"):
+        train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], w_tr=np.zeros(tr.sum()), **kw)
+
+
+def test_lambda_uses_weighted_means():
+    """Amendment 57 (4): the gain (b2 - b1 where the decider escalates) and the escalation rate are weighted means
+    over the validation points; equal weights of any scale give the unweighted rule."""
+    p0 = np.zeros(4)
+    p1 = np.array([0.1, 0.2, 0.3, 0.4])
+    y0, y1 = np.array([0.0, 0.0, 1.0, 0.0]), np.array([0.0, 1.0, 0.0, 1.0])      # b2 - b1: 0, +1, -1, +1
+    ok = np.ones(4, bool)
+    w = np.array([1.0, 6.0, 1.0, 2.0])
+    c = LAM.curve(p0, p1, y0, y1, ok, [0.15, 0.35], weight=w)
+    assert c[0]["gain"] == pytest.approx(7 / 10) and c[0]["rate"] == pytest.approx(9 / 10)
+    assert c[1]["gain"] == pytest.approx(2 / 10) and c[1]["rate"] == pytest.approx(2 / 10)
+    plain = LAM.choose(p0, p1, y0, y1, ok)                    # unweighted: the top point alone earns the best gain
+    assert plain["lambda"] == pytest.approx(0.3) and plain["gain"] == pytest.approx(1 / 4)
+    same = LAM.choose(p0, p1, y0, y1, ok, weight=np.full(4, 7.0))
+    assert same["lambda"] == plain["lambda"] and same["gain"] == pytest.approx(plain["gain"])
+    heavy = LAM.choose(p0, p1, y0, y1, ok, weight=w)          # the point at 0.2 is most of the population: reach it
+    assert heavy["lambda"] == pytest.approx(0.1) and heavy["rate"] == pytest.approx(9 / 10)
+    with pytest.raises(ValueError, match="weights"):
+        LAM.choose(p0, p1, y0, y1, ok, weight=np.array([1.0, -1.0, 1.0, 1.0]))
+
+
+def test_inclusion_probabilities_come_from_the_label_entries():
+    """Amendment 57 (3): w_i = 1/π_i from the planner's `selection`; the uniform draw's π is its fraction."""
+    assert D.inclusion_prob("s", {"selection": {"inclusion_prob": 0.25, "by": "point"}}) == 0.25
+    assert D.inclusion_prob("s", {"settings": {"dp_sampling": {"fraction": 0.1, "seed": 1}}}) == 0.1
+    for bad in ({"selection": {"by": "point"}}, {"selection": {"inclusion_prob": 0.0}}, {},
+                {"settings": {"dp_sampling": {"scheme": "stratified", "per_task": 64}}}):
+        with pytest.raises(D.DataError, match="inclusion probability"):
+            D.inclusion_prob("s", bad)
+    ps2 = D.synthetic(n_per_task=20, feature_dim=8)
+    assert set(np.round(ps2.weight, 6)) == {1.25, 10.0} and ps2.subset(np.arange(5)).weight.shape == (5,)
+    with pytest.raises(D.DataError, match="weights"):
+        D.PointSet(ps2.cols, ps2.task, ps2.snapshot_id, ps2.can_escalate, ps2.remaining_s, ps2.y, ps2.excluded,
+                   np.zeros(len(ps2)))
+
+
+def _few_positives(ps, task, keep=3):
+    """`ps` with all but `keep` of one task's positive points (p_2 - p_1 >= 1/3) made non-positive, every profile."""
+    y = {}
+    for prof, v in ps.y.items():
+        v = v.copy()
+        rows = np.flatnonzero((ps.task == task) & (v[:, 1] - v[:, 0] >= 1 / 3 - 1e-9))
+        v[rows[keep:], 1] = v[rows[keep:], 0]
+        y[prof] = v
+    return D.PointSet(ps.cols, ps.task, ps.snapshot_id, ps.can_escalate, ps.remaining_s, y, ps.excluded, ps.weight)
+
+
+def test_lambda_fallback_halves_are_recorded_and_split_the_training_tasks():
+    """Amendment 63 (5): the fold's 8 training tasks in two halves, drawn with a recorded seed."""
+    for i in range(10):
+        h = R.halves(i)
+        assert len(h["a"]) == len(h["b"]) == 4 and sorted(h["a"] + h["b"]) == F.fold(i)["train"]
+        assert h == R.halves(i) and isinstance(h["seed"], int)
+    assert len({tuple(R.halves(i)["a"]) for i in range(10)}) > 1
+
+
+def test_lambda_fallback_when_the_validation_task_has_under_ten_positives(ps, tmp_path):
+    """Amendment 63 (5): fewer than 10 positive labelled points (p_2 - p_1 >= 1/3, own profile) on the validation
+    task -> λ from cross-fitted predictions and the validation points; the results list the folds that used it; the
+    fold's decider itself is the one trained on the 8 training tasks, unchanged; no test-task label enters."""
+    y, ym = ps.targets("router")
+    assert R.positives(y[ps.task == 1], ym[ps.task == 1]).sum() >= R.MIN_POSITIVES         # the synthetic set as is
+    few = _few_positives(ps, task=1)                           # task 1 validates fold 0
+    assert R.positives(*[a[few.task == 1] for a in few.targets("router")]).sum() == 3
+    s = run_cv(few, folds=[0, 1], deciders=["router"], out=tmp_path, cfg=FAST)
+    r0, r1 = s["results"]
+    assert r0["lambda"]["source"] == "cross_fitted" and r0["lambda"]["validation_positives"] == 3
+    assert r0["lambda"]["halves"] == R.halves(0)
+    m = F.masks(few.task, 0)
+    keep = ~few.excluded["router"]
+    assert r0["lambda"]["points"] == {"out_of_fold": int((m["train"] & keep).sum()),
+                                      "validation": int((m["val"] & keep).sum())}
+    assert r1["lambda"]["source"] == "validation" and "halves" not in r1["lambda"]
+    assert s["router"]["lambda_fallback_folds"] == [0]
+    assert json.loads((tmp_path / "fold0" / "router" / "result.json").read_text())["lambda"]["source"] == "cross_fitted"
+    # a fold whose validation task has enough positives is as before (task 1 is fold 1's test task, so its
+    # changed labels do not reach that fold at all)
+    plain = run_cv(ps, folds=[1], deciders=["router"], cfg=FAST)["results"][0]
+    assert (r1["best_epoch"], r1["val_loss"], r1["lambda"]["lambda"]) == (
+        plain["best_epoch"], plain["val_loss"], plain["lambda"]["lambda"])
+    # no test-task label enters: other labels on the test task (task 0) change nothing
+    yt = {prof: np.where((few.task == 0)[:, None], 1.0 - v, v) for prof, v in few.y.items()}
+    other = D.PointSet(few.cols, few.task, few.snapshot_id, few.can_escalate, few.remaining_s, yt, few.excluded,
+                       few.weight)
+    again = run_cv(other, folds=[0], deciders=["router"], cfg=FAST)["results"][0]
+    assert again["lambda"] == r0["lambda"] and again["val_loss"] == r0["val_loss"]
+
+
+def test_lambda_fallback_chooses_on_out_of_fold_and_validation_points_together(ps, monkeypatch):
+    """The fallback's λ is §8's rule on the pooled points: recomputed here from the same pieces."""
+    few = _few_positives(ps, task=1)
+    seen = {}
+    real = LAM.choose
+
+    def spy(*a, **k):
+        seen["n"], seen["w"] = len(a[0]), k["weight"]
+        return real(*a, **k)
+    monkeypatch.setattr(R.LAM, "choose", spy)
+    r = R.run_fold_decider(few, 0, "router", None, FAST)
+    m = F.masks(few.task, 0)
+    keep = ~few.excluded["router"]
+    n_tr, n_va = int((m["train"] & keep).sum()), int((m["val"] & keep).sum())
+    assert seen["n"] == n_tr + n_va and r["lambda"]["source"] == "cross_fitted"
+    assert seen["w"][:n_tr].mean() == pytest.approx(1.0) and seen["w"][n_tr:].mean() == pytest.approx(1.0)
+
+
+def test_effective_sample_size_and_episode_bootstrap():
+    """Amendment 57 (5)-(6): (Σw)²/Σw², and intervals that resample whole episodes."""
+    assert ST.ess(np.ones(7)) == pytest.approx(7) and ST.ess([]) == 0.0
+    assert ST.ess([1, 1, 1, 9]) == pytest.approx(144 / 84)            # one heavy point: under 2 effective points
+    # 40 points in 4 episodes, the value constant within an episode: only 4 independent values
+    v = np.repeat([0.0, 0.0, 1.0, 1.0], 10)
+    w = np.ones(40)
+    mean = lambda r: ST.weighted_mean(v[r], w[r])                    # noqa: E731
+    by_episode = ST.cluster_bootstrap(mean, np.repeat(["a", "b", "c", "d"], 10), seed=1)
+    by_point = ST.cluster_bootstrap(mean, np.arange(40), seed=1)       # every point its own episode
+    assert by_episode == ST.cluster_bootstrap(mean, np.repeat(["a", "b", "c", "d"], 10), seed=1)     # seeded
+    assert by_episode[0] == 0.0 and by_episode[1] == 1.0               # some resamples draw one kind of episode only
+    assert 0.25 < by_point[0] < by_point[1] < 0.75                     # treating points as independent: far narrower
+    assert ST.cluster_bootstrap(mean, ["a"] * 40, seed=1) is None      # one episode: nothing to resample
+
+
+def test_label_statistics_are_reweighted_and_count_positive_episodes():
+    """Amendments 57 (6) and 68 (3), on numbers worked by hand."""
+    y = np.array([[0.0, 1 / 3], [0.0, 1.0], [1.0, 2 / 3], [1.0, 1.0], [0.0, 1.0]])      # p_2 - p_1: 1/3, 1, -1/3, 0, 1
+    y = np.concatenate([y, np.zeros((5, 2))], axis=1)
+    ym = np.array([[1, 1, 0, 0]] * 4 + [[1, 0, 0, 0]], dtype=np.float32)                # the last row has no b2 label
+    w = np.array([1.0, 1.0, 4.0, 2.0, 50.0])
+    s = ST.label_stats(y, ym, w, ["e1", "e1", "e2", "e3", "e9"], seed=0, resamples=200)
+    assert s["points"] == 4 and s["episodes"] == 3
+    assert s["positives"] == 2 and s["positive_episodes"] == 1          # two positive points, one episode
+    assert s["rescue_rate"] == pytest.approx(2 / 8) and s["harm_rate"] == pytest.approx(4 / 8)
+    assert s["mean_p2_minus_p1"] == pytest.approx((1 / 3 + 1 - 4 / 3) / 8)
+    assert s["ess"] == pytest.approx(64 / 22)
+    lo, hi = s["rescue_rate_ci95"]
+    assert 0.0 <= lo <= s["rescue_rate"] <= hi <= 1.0
+
+
+def test_points_keep_their_parent_episode(ps):
+    """Amendment 68 (3): the episode id stays on every point (from the snapshot id where none is given)."""
+    assert ps.episode.shape == (len(ps),) and 2 <= len(set(ps.episode[ps.task == 3])) <= 12
+    assert set(e.split("/")[1] for e in ps.episode[ps.task == 3]) == {"t3"}       # an episode belongs to one task
+    assert list(ps.subset(np.array([5, 2])).episode) == [ps.episode[5], ps.episode[2]]
+    bare = D.PointSet({}, np.zeros(2, int), ["base/t0/i4/dp07", "base/t0/i4/dp31"], np.ones(2, bool), {}, {}, {})
+    assert list(bare.episode) == ["base/t0/i4", "base/t0/i4"] and list(bare.weight) == [1.0, 1.0]
+    with pytest.raises(D.DataError, match="episode"):
+        D.PointSet({}, np.zeros(2, int), ["a/dp00", "a/dp01"], np.ones(2, bool), {}, {}, {}, None, ["a"])
+
+
+def test_results_report_episodes_effective_sample_size_and_intervals(ps, tmp_path):
+    r = run_cv(ps, folds=[0], deciders=["router"], out=tmp_path, cfg=FAST)["results"][0]
+    m = F.masks(ps.task, 0)
+    keep = ~ps.excluded["router"]
+    for split in ("train", "val"):
+        d = r["data"][split]
+        rows = m[split] & keep
+        assert d["points"] == int(rows.sum()) and d["episodes"] == len(set(ps.episode[rows]))
+        assert d["ess"] == pytest.approx(ST.ess(ps.weight[rows])) and d["ess"] < d["points"]
+        assert d["positive_episodes"] <= d["positives"] and d["positive_episodes"] <= d["episodes"]
+        assert d["rescue_rate_ci95"][0] <= d["rescue_rate"] <= d["rescue_rate_ci95"][1]
+    lam = r["lambda"]
+    assert lam["validation_positive_episodes"] <= lam["validation_positives"]
+    assert lam["selection"]["points"] == r["data"]["val"]["points"]
+    assert lam["gain_ci95"][0] <= lam["gain"] <= lam["gain_ci95"][1]
+    assert lam["rate_ci95"][0] <= lam["rate"] <= lam["rate_ci95"][1]
+    z = np.load(tmp_path / "fold0" / "router" / "test_predictions.npz")
+    assert list(z["episode"]) == list(ps.episode[m["test"] & keep]) and z["weight"].shape == z["episode"].shape
+
+
+def test_lambda_never_chooses_always_escalate_within_the_budget():
+    """§8: "subject to the escalation rate staying within budget". One point where escalating helps, at the lowest
+    score: the bare rule escalates everywhere to reach it; within the budget's rate (§4: 260 of 520 steps) it
+    cannot, and with nothing else to gain it never escalates."""
+    p0, p1 = np.zeros(4), np.array([0.1, 0.2, 0.3, 0.4])
+    y0, y1 = np.zeros(4), np.array([1 / 3, 0.0, 0.0, 0.0])
+    ok = np.ones(4, bool)
+    bare = LAM.choose(p0, p1, y0, y1, ok)
+    assert bare["lambda"] == -math.inf and bare["rate"] == 1.0
+    capped = LAM.choose(p0, p1, y0, y1, ok, max_rate=LAM.MAX_RATE)
+    assert LAM.MAX_RATE == 0.5 and capped["lambda"] == math.inf and capped["rate"] == 0.0
+    # where the gain is reachable within the budget, the cap changes nothing
+    y1b = np.array([0.0, 0.0, 1.0, 1.0])
+    assert LAM.choose(p0, p1, y0, y1b, ok, max_rate=LAM.MAX_RATE) == LAM.choose(p0, p1, y0, y1b, ok)
+
+
+def test_lambda_needs_support_from_more_than_one_episode():
+    """Points of one episode share its outcome (amendment 68 (3)): a gain that rests on a single episode chooses
+    nothing; `min_episodes=1` is §8's rule exactly."""
+    p0, p1 = np.zeros(6), np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    y0 = np.zeros(6)
+    ok = np.ones(6, bool)
+    one = np.array([0.0, 0.0, 0.0, 0.0, 1.0, 1.0])                   # both gains in episode "e3"
+    ep = np.array(["e1", "e1", "e2", "e2", "e3", "e3"])
+    c = LAM.curve(p0, p1, y0, one, ok, [0.45], episode=ep)[0]
+    assert c["support"] == 1 and c["gain"] == pytest.approx(2 / 6)
+    bare = LAM.choose(p0, p1, y0, one, ok, episode=ep)
+    assert bare["lambda"] == pytest.approx(0.4) and bare == LAM.choose(p0, p1, y0, one, ok, episode=ep, min_episodes=1)
+    guarded = LAM.choose(p0, p1, y0, one, ok, episode=ep, min_episodes=2)
+    assert guarded["lambda"] == math.inf and guarded["rate"] == 0.0 and "supported" in guarded["reason"]
+    two = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 1.0])                   # gains in episodes "e2" and "e3"
+    g2 = LAM.choose(p0, p1, y0, two, ok, episode=ep, min_episodes=2)
+    assert g2["lambda"] == pytest.approx(0.3) and g2["support"] == 2
+    # the single top point alone is one episode: the guard reaches down to the λ that two episodes support
+    assert LAM.choose(p0, p1, y0, two, ok, episode=ep, min_episodes=2, share=0.5)["lambda"] == pytest.approx(0.3)
+    assert LAM.choose(p0, p1, y0, two, ok, episode=ep, min_episodes=1, share=0.5)["lambda"] == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="episode"):
+        LAM.curve(p0, p1, y0, one, ok, [0.0], episode=ep[:3])
+
+
+def test_the_median_lambda_is_never_nan():
+    """§9 uses the folds' median λ; NumPy's median of -inf and +inf is NaN."""
+    inf = math.inf
+    assert LAM.median([-inf, -inf, inf, inf]) == inf
+    assert LAM.median([0.1, 0.3, 0.2]) == pytest.approx(0.2) and LAM.median([0.1, 0.2, 0.3, 0.4]) == pytest.approx(0.25)
+    assert LAM.median([0.1, 0.2, inf, inf]) == inf and LAM.median([0.1, 0.2, 0.3, inf]) == pytest.approx(0.25)
+    assert LAM.median([-inf, 0.1, 0.2, 0.3]) == pytest.approx(0.15) and LAM.median([-inf, -inf, 0.2, 0.3]) == 0.2
+    assert LAM.median([inf]) == inf
+    for bad in ([], [0.1, float("nan")]):
+        with pytest.raises(ValueError):
+            LAM.median(bad)
+
+
+def test_cross_validation_applies_the_rate_cap_and_the_support_guard(ps):
+    s = run_cv(ps, folds=[0, 1], deciders=["router", "cascader_full"], cfg=FAST)
+    assert s["lambda_rule"] == {"share": 0.95, "max_rate": 0.5, "min_episodes": 2, "min_positives": 10}
+    for r in s["results"]:
+        assert r["lambda"]["rate"] <= 0.5 + 1e-9 and r["lambda"]["lambda"] != -math.inf
+        assert r["lambda"]["lambda"] == math.inf or r["lambda"]["support"] >= 2
+    for d in ("router", "cascader_full"):
+        assert not math.isnan(s[d]["median_lambda"]) and "lambda_never_folds" in s[d]
+    loose = run_cv(ps, folds=[0], deciders=["router"], cfg=FAST, max_rate=1.0, min_episodes=1)["results"][0]
+    assert loose["lambda"]["rate"] >= s["results"][0]["lambda"]["rate"]
+
+
+# ---------------------------------------------------------------- building from records
+
+def _records(episodes=("ep", "ep2")):
+    """Records of base episodes with one labelled point each (point 2), built with the label tests' logs: per
+    episode the parent run, its branch runs, their events, the points row and the planner's label entry."""
+    TL = pytest.importorskip("test_labels_calibration")
+    runs, events, points, label_map = [], [], [], {}
+
+    def add(run_id, log, **row):
+        runs.append({"run_id": run_id, "task_id": 0, "snapshot_id": None, "branch": None, "seed_index": None,
+                     "record": "full", "phase": "base", "job_id": f"job-{run_id}", **row})
+        events.extend({"run_id": run_id, "seq": k, "event": json.dumps(e)} for k, e in enumerate(log))
+    for ep in episodes:
+        prefix, entry, parent, own = TL.setup_point()
+        sid = f"{ep}/dp02"
+        add(ep, parent, episode_id=ep)
+        for (b, k), log in own.items():
+            add(f"{sid}/{b}/s{k}", log, snapshot_id=sid, branch=b, seed_index=k, episode_id=ep, phase="branches")
+        points.append({"run_id": ep, "index": 2, "snapshot_id": sid, "features_main": [0.0] * 1024,
+                       "features_wrist": [0.0] * 1024, "robot_state": [0.0] * 11, "proposal": [0.0] * 70,
+                       "budget_remaining_steps": 20, "step": 20, "chunk_pos": 10, "prev_segment_pi05": False,
+                       "track_pos_err": 0.001, "track_rot_err": 0.01, "tracking_valid": True,
+                       "prev_actions": [0, 0, 0, 0, 0, 0, 1.0] * 2, "prev_gripper_qpos": [0.0, 0.0, 0.02, -0.02]})
+        label_map[sid] = {**entry, "point": {**entry["point"], "snapshot_id": sid, "episode_id": ep},
+                          "selection": {"inclusion_prob": 0.25, "by": "point"}}
+    kw = dict(limits_s={0: 1e9}, thresholds=(0.01, 0.07), charges=TL.CH)
+    return runs, events, points, label_map, kw
+
+
+def test_build_computes_labels_weights_and_episodes_from_records():
+    runs, events, points, label_map, kw = _records()
+    ps = D.build(runs, events, points, label_map, **kw)
+    assert ps.snapshot_id == ["ep/dp02", "ep2/dp02"] and list(ps.episode) == ["ep", "ep2"]
+    assert list(ps.weight) == [4.0, 4.0] and ps.can_escalate.all()                 # 1/π, amendment 57 (3)
+    assert ps.y["router"][0] == pytest.approx([2 / 3, 2 / 3, 1 / 3, 1 / 3])        # as the label tests work out
+    assert ps.report == {"label_entries": 2, "points": 2, "incomplete": [], "shared_run_ids": 0,
+                         "no_points_row": []}
+
+
+def test_an_incomplete_point_is_left_out_and_reported_not_fatal():
+    """§12: training uses only complete points. A branch seed without a finished run (no log, or a log cut before
+    its end event) leaves that one point out, with a report; the other points still build."""
+    runs, events, points, label_map, kw = _records()
+    gone = "ep2/dp02/b2_one_call/s3"
+    cut = "ep2/dp02/b1_continue/s2"
+    last = max(e["seq"] for e in events if e["run_id"] == cut)
+    ev = [e for e in events if e["run_id"] != gone and not (e["run_id"] == cut and e["seq"] == last)]
+    ps = D.build([r for r in runs if r["run_id"] != gone], ev, points, {**label_map, "ep3/dp02": label_map["ep/dp02"]},
+                 **kw)
+    assert ps.snapshot_id == ["ep/dp02"] and len(ps) == 1
+    assert ps.report["incomplete"] == [{"snapshot_id": "ep2/dp02", "missing": ["b1_continue/s2", "b2_one_call/s3"]}]
+    assert ps.report["no_points_row"] == ["ep3/dp02"] and ps.report["points"] == 1 and ps.report["label_entries"] == 3
+    assert ps.subset(np.array([0])).report == ps.report
+    # the parent provides seed 1 of b1 at a base point: it is not a missing branch run
+    assert D.missing_seeds(label_map["ep/dp02"], {}, 3)[:2] == ["b1_continue/s2", "b1_continue/s3"]
+    # a log that does not fit is still an error, not an incomplete point
+    bad = [dict(e) for e in events]
+    for e in bad:
+        if e["run_id"] == "ep/dp02/b2_one_call/s1" and e["seq"] == 1:
+            e["event"] = json.dumps({**json.loads(e["event"]), "seed_index": 2})
+    with pytest.raises(ValueError, match="seed"):
+        D.build(runs, bad, points, label_map, **kw)
+    with pytest.raises(D.DataError, match="none of the 2 labelled points is complete"):
+        D.build(runs, [e for e in events if "/b2_one_call/" not in e["run_id"]], points, label_map, **kw)
+
+
+def _screened(runs, events, episode="ep2"):
+    """`episode` as an exploration episode that was screened (record off) and re-run (record full): two run rows
+    and two event logs under one run id, from two jobs (amendment 66 (5))."""
+    runs = [dict(r, phase="explore") if r["run_id"] == episode else r for r in runs]
+    screen = next(dict(r, record="off", job_id="job-screen") for r in runs if r["run_id"] == episode)
+    events = [dict(e, job_id=f"job-{e['run_id']}") for e in events]
+    return [screen] + runs, events + [dict(e, job_id="job-screen") for e in events if e["run_id"] == episode]
+
+
+def test_a_screened_run_and_its_rerun_share_a_run_id_and_the_record_full_one_is_used():
+    """Amendment 66 (5): consumers take the record-full row; the check is no run id twice, every kept row full."""
+    runs, events, points, label_map, kw = _records()
+    plain = D.build(runs, events, points, label_map, **kw)
+    runs2, events2 = _screened(runs, events)
+    kept, shared = D.record_full_runs(runs2)
+    assert len(kept) == len(runs) and shared == {"ep2": "job-ep2"}
+    assert [r["record"] for r in kept if r["run_id"] == "ep2"] == ["full"]
+    ps = D.build(runs2[::-1], events2[::-1], points, label_map, **kw)             # in any row order
+    assert ps.report["shared_run_ids"] == 1 and ps.snapshot_id == plain.snapshot_id
+    for prof in plain.y:
+        assert np.array_equal(ps.y[prof], plain.y[prof]) and np.array_equal(ps.remaining_s[prof], plain.remaining_s[prof])
+    # without the parts' job ids the two logs cannot be told apart: refused, not guessed
+    with pytest.raises(D.DataError, match="read_events"):
+        D.build(runs2, [{k: v for k, v in e.items() if k != "job_id"} for e in events2], points, label_map, **kw)
+    # anything else that repeats a run id is an error
+    screen = runs2[0]
+    for bad in ([dict(screen, record="full")] + runs2[1:],                         # two record-full rows
+                [dict(screen, phase="base")] + runs2[1:],                          # not an exploration run
+                [screen, dict(screen, job_id="job-screen-2")] + runs2[1:],         # three rows
+                [dict(screen, job_id="job-ep2")] + runs2[1:]):                     # the same job twice
+        with pytest.raises(D.DataError, match="run id ep2"):
+            D.record_full_runs(bad)
+    # a labelled point whose parent's only row is the screen's
+    with pytest.raises(D.DataError, match="not full"):
+        D.build([dict(r, record="off") if r["run_id"] == "ep2" else r for r in runs], events, points, label_map, **kw)
+
+
+def test_read_events_adds_each_parts_job_id(tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+    schema = pa.schema([("run_id", pa.string()), ("seq", pa.int32()), ("t", pa.string()), ("step", pa.int32()),
+                        ("event", pa.string())])
+    for phase, job, rid in (("explore", "aaa", "explore/t0/i0/r0"), ("explore", "bbb", "explore/t0/i0/r0"),
+                            ("branches", "ccc", "explore/t0/i0/r0/dp02/b1_continue/s1")):
+        d = tmp_path / "records" / "events" / phase
+        d.mkdir(parents=True, exist_ok=True)
+        rows = [{"run_id": rid, "seq": k, "t": "x", "step": k, "event": json.dumps({"t": "x", "k": k})} for k in range(3)]
+        pq.write_table(pa.Table.from_pylist(rows, schema=schema), d / f"{job}.parquet")
+    ev = D.read_events(tmp_path)
+    assert len(ev) == 9 and {e["job_id"] for e in ev} == {"aaa", "bbb", "ccc"}
+    assert set(ev[0]) == {"run_id", "seq", "event", "job_id"}
+    with pytest.raises(D.DataError, match="incomplete"):                           # both logs under one run id
+        D.group_events(ev)
+    assert D.group_events([e for e in ev if e["job_id"] != "aaa"])["explore/t0/i0/r0"][2] == {"t": "x", "k": 2}
+
+
+def test_constant_predictor_baseline_by_hand():
+    """Per head the weighted mean training label; its loss by the training loss's formula (amendment 57 (4))."""
+    y = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1 / 3, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]])
+    m = np.array([[1, 1, 0, 0], [1, 1, 0, 0], [1, 0, 0, 0]], dtype=np.float32)
+    w = np.array([2.0, 1.0, 1.0])
+    c = constant_predictor(y, m, w)
+    assert c == pytest.approx([2 / 4, (1 / 3) / 3, 0.5, 0.5])            # unlabelled heads: 0.5, never scored
+    assert constant_predictor(y, m) == pytest.approx([1 / 3, 1 / 6, 0.5, 0.5])
+    h = lambda p, t: -(t * math.log(p) + (1 - t) * math.log(1 - p))    # noqa: E731
+    want = (2 * h(0.5, 1) + 2 * h(1 / 9, 0) + h(0.5, 0) + h(1 / 9, 1 / 3) + h(0.5, 0)) / (2 + 2 + 1 + 1 + 1)
+    assert weighted_bce(c, y, m, w) == pytest.approx(want)
+    # the weighted mean is the best constant: any other constant has a higher weighted training loss
+    for other in ([0.4, 1 / 9, 0.5, 0.5], [0.5, 0.2, 0.5, 0.5]):
+        assert weighted_bce(np.array(other), y, m, w) > weighted_bce(c, y, m, w)
+    assert weighted_bce(c, y, np.zeros_like(m), w) == 0.0
+
+
+def test_results_carry_the_constant_predictor_baseline(ps, tmp_path):
+    s = run_cv(ps, folds=[0], deciders=["router"], out=tmp_path, cfg=FAST)
+    r = s["results"][0]
+    m = F.masks(ps.task, 0)
+    keep = ~ps.excluded["router"]
+    tr, va = m["train"] & keep, m["val"] & keep
+    y, ym = ps.targets("router")
+    c = constant_predictor(y[tr], ym[tr], ps.weight[tr])
+    b = r["baseline"]
+    assert b["p"] == pytest.approx(list(c)) and b["val_loss"] == pytest.approx(weighted_bce(c, y[va], ym[va], ps.weight[va]))
+    assert b["val_loss_minus_baseline"] == pytest.approx(r["val_loss"] - b["val_loss"])
+    assert s["router"]["folds_beating_constant_on_validation"] == ([0] if b["val_loss_minus_baseline"] < 0 else [])
+    z = np.load(tmp_path / "fold0" / "router" / "test_predictions.npz")
+    assert z["p_constant"] == pytest.approx(c)
+    # the model's own validation loss is the same formula on its predictions
+    x = inputs(ps.cols, ps.remaining_s["router"], "router")
+    again = train(x[tr], y[tr], ym[tr], x[va], y[va], ym[va], seed=seed_for(0, "router"), cfg=FAST,
+                  w_tr=ps.weight[tr], w_va=ps.weight[va])
+    assert weighted_bce(again.predict(x[va]), y[va], ym[va], ps.weight[va]) == pytest.approx(r["val_loss"], rel=1e-4)
+
+
+# ---------------------------------------------------------------- history inputs (extension point)
+
+@pytest.fixture
+def toy_history():
+    """Two toy history features, registered for one test only: one from the common inputs (motion of the end
+    effector over the last 30 steps), one from the cascader groups (tracking error per commanded step)."""
+    before = (dict(H.FEATURES), dict(COLUMNS), dict(DC.PROFILE_OF))
+
+    @H.register("toy_motion", width=2, uses=["common"])
+    def motion(views):
+        recent = [v for v in views if views[-1]["step"] - v["step"] <= 30]
+        pos = np.array([v["robot_state"][:3] for v in recent])
+        return [np.linalg.norm(np.diff(pos, axis=0), axis=1).sum(), np.linalg.norm(pos[-1] - pos[0])]
+
+    @H.register("toy_track", width=1, uses=["proposal", "free_signals"])
+    def track(views):
+        if len(views) < 2:
+            return [0.0]
+        cmd = np.linalg.norm(np.diff(views[-2]["proposal"][:, :3], axis=0), axis=1).mean()
+        return [views[-1]["track_pos_err"] / max(cmd, 1e-6)]
+    yield
+    for now, was in zip((H.FEATURES, COLUMNS, DC.PROFILE_OF), before):
+        now.clear()
+        now.update(was)
+
+
+def _point_row(index, budget=260, **over):
+    rng = np.random.default_rng(index)
+    row = {"run_id": "ep", "index": index, "step": 10 * index, "snapshot_id": f"ep/dp{index:02d}",
+           "budget_remaining_steps": budget, "robot_state": list(rng.normal(size=11)),
+           "proposal": list(rng.normal(size=70).astype(np.float32)), "chunk_pos": 10 * (index % 3),
+           "prev_segment_pi05": False, "track_pos_err": 0.01 * (index + 1), "track_rot_err": 0.02,
+           "tracking_valid": index > 0, "prev_actions": [0, 0, 0, 0, 0, 0, 1.0] * 2,
+           "prev_gripper_qpos": [0.0, 0.0, 0.02, -0.02], "features_main": [0.0] * 1024,
+           "features_wrist": [0.0] * 1024}
+    return {**row, **over}
+
+
+def _observed(row, view, profile="cascader_nospread"):
+    """What `observe()` would return at the point of `row` (the harness API's own classes)."""
+    from vlar_harness import api as A
+    point = A.DecisionPoint(row["index"], row["step"], "mid", row["budget_remaining_steps"], True)
+    common = A.CommonInputs(None, None, np.array(row["robot_state"]), row["budget_remaining_steps"], 12.0, row["step"])
+    if profile == "router":
+        return A.DeciderInputs(profile, point, common)
+    return A.DeciderInputs(profile, point, common,
+                           proposal=A.Proposal(np.array(row["proposal"], dtype=np.float32).reshape(10, 7),
+                                               row["chunk_pos"], row["prev_segment_pi05"]),
+                           free_signals=A.FreeSignals(view["track_pos_err"], view["track_rot_err"],
+                                                      view["tracking_valid"], view["grip_shut_frac"],
+                                                      view["grip_partial_frac"]))
+
+
+def test_no_history_feature_is_registered_and_no_decider_changed():
+    """The hook changes nothing by itself: the four deciders of §8, their columns, widths and profiles as before."""
+    assert H.FEATURES == {} and not any(c.startswith(H.PREFIX) for cs in COLUMNS.values() for c in cs)
+    assert tuple(COLUMNS) == DECIDERS and DC.PROFILE_OF == {d: d for d in DECIDERS}
+    assert COLUMNS["router"] == ("features_main", "features_wrist", "robot_state", "budget_frac", "steps_frac")
+    cols = D.synthetic(n_per_task=2).cols
+    assert [width(cols, d) for d in DECIDERS] == [2062, 2139, 2143, 2146]
+
+
+def test_history_columns_are_the_same_offline_and_live(toy_history):
+    """One code path: the views from points-table rows and from `observe()` give identical history columns."""
+    th = (0.01, 0.07)
+    rows = [_point_row(k) for k in range(6)]
+    off, live = H.EpisodeHistory(), H.EpisodeHistory()
+    for row, view in H.episode_views(rows[::-1], thresholds=th):          # any row order: walked by index
+        lv = H.live_view(_observed(row, view))
+        assert set(lv) == set(view) and H.groups_of(lv) == H.GROUPS
+        a, b = off.push(view), live.push(lv)
+        assert set(a) == {"hist_toy_motion", "hist_toy_track"} and a["hist_toy_motion"].shape == (2,)
+        for k in a:
+            assert np.array_equal(a[k], b[k])
+    # the motion feature by hand at the last point: the views within 30 steps are points 2..5
+    pos = np.array([r["robot_state"][:3] for r in rows[2:]])
+    assert a["hist_toy_motion"] == pytest.approx([np.linalg.norm(np.diff(pos, axis=0), axis=1).sum(),
+                                                  np.linalg.norm(pos[-1] - pos[0])])
+    assert a["hist_toy_track"][0] > 0
+
+
+def test_history_follows_what_a_live_decider_sees(toy_history):
+    th = (0.01, 0.07)
+    rows = [_point_row(0), _point_row(1), _point_row(2, budget=0), _point_row(3, budget=5), _point_row(4)]
+    seen = [r["index"] for r, _ in H.episode_views(rows, thresholds=th)]
+    assert seen == [0, 1, 4]                                  # no view where the π0.5 budget is spent (amendment 15)
+    h = H.EpisodeHistory(["toy_motion"])
+    h.push(H.offline_view(rows[1], thresholds=th))
+    with pytest.raises(ValueError, match="order"):
+        h.push(H.offline_view(rows[0], thresholds=th))
+    # the router observes the common inputs only: a common-only feature works, a cascader feature is refused
+    view = H.offline_view(rows[0], thresholds=th, groups=("common",))
+    router_live = H.live_view(_observed(rows[0], view, profile="router"))
+    assert router_live["proposal"] is None and H.groups_of(router_live) == ("common",)
+    assert "hist_toy_motion" in H.EpisodeHistory(["toy_motion"]).push(router_live)
+    with pytest.raises(ValueError, match="does not observe"):
+        H.EpisodeHistory(["toy_track"]).push(router_live)
+    assert H.router_safe("toy_motion") and not H.router_safe("toy_track")
+    with pytest.raises(KeyError, match="not registered"):
+        H.EpisodeHistory(["nope"])
+    for bad in (dict(name="toy_motion", width=1, uses=["common"]), dict(name="x y", width=1, uses=["common"]),
+                dict(name="w0", width=0, uses=["common"]), dict(name="g", width=1, uses=["features"])):
+        with pytest.raises(ValueError):
+            H.register(bad["name"], width=bad["width"], uses=bad["uses"])
+
+    @H.register("toy_wrong_width", width=3, uses=["common"])
+    def wrong(views):
+        return [1.0]
+    with pytest.raises(ValueError, match="3 finite numbers"):
+        H.EpisodeHistory(["toy_wrong_width"]).push(H.offline_view(rows[0], thresholds=th))
+
+
+def test_build_adds_history_columns_only_when_asked(toy_history):
+    runs, events, points, label_map, kw = _records()
+    plain = D.build(runs, events, points, label_map, **kw)
+    assert not any(k.startswith("hist_") for k in plain.cols)
+    earlier = [dict(points[0], index=k, step=10 * k, snapshot_id=f"ep/dp{k:02d}", budget_remaining_steps=260,
+                    robot_state=[float(k)] * 11) for k in (0, 1)]
+    ps = D.build(runs, events, points + earlier, label_map, history=["toy_motion"], **kw)
+    assert ps.cols["hist_toy_motion"].shape == (2, 2) and "hist_toy_track" not in ps.cols
+    # episode "ep" has two earlier measured points (unlabelled), "ep2" none: its history is the point alone
+    assert ps.cols["hist_toy_motion"][0][0] > 0 and list(ps.cols["hist_toy_motion"][1]) == [0.0, 0.0]
+    for k in plain.cols:
+        assert np.array_equal(ps.cols[k], plain.cols[k])
+
+
+def test_a_decider_variant_with_history_trains_under_its_profile(ps, toy_history):
+    """A variant is a new name with its own columns, trained and scored under an existing profile; the four
+    deciders of §8 stay as they are."""
+    cols = {**ps.cols, "hist_toy_motion": np.random.default_rng(3).normal(size=(len(ps), 2))}
+    ps2 = D.PointSet(cols, ps.task, ps.snapshot_id, ps.can_escalate, ps.remaining_s, ps.y, ps.excluded, ps.weight,
+                     ps.episode)
+    DC.add_variant("router_hist", profile="router", columns=COLUMNS["router"] + ("hist_toy_motion",))
+    assert width(ps2.cols, "router_hist") == width(ps2.cols, "router") + 2
+    s = run_cv(ps2, folds=[0], deciders=["router", "router_hist"], cfg=FAST)
+    base, var = s["results"]
+    assert (var["profile"], var["width"]) == ("router", base["width"] + 2) and base["profile"] == "router"
+    assert var["points"] == base["points"] and var["points"]["excluded"] == int(ps.excluded["router"].sum())
+    assert var["baseline"]["p"] == base["baseline"]["p"] and var["baseline"]["val_loss"] == base["baseline"]["val_loss"]
+    with pytest.raises(ValueError, match="router's profile"):                 # §6: nothing derived from the proposal
+        DC.add_variant("router_bad", profile="router", columns=COLUMNS["router"] + ("hist_toy_track",))
+    with pytest.raises(ValueError, match="router's profile"):
+        DC.add_variant("router_bad", profile="router", columns=COLUMNS["router"] + ("proposal",))
+    DC.add_variant("nospread_hist", profile="cascader_nospread",
+                   columns=COLUMNS["cascader_nospread"] + ("hist_toy_motion", "hist_toy_track"))
+    for bad in (dict(name="router", profile="router", columns=()), dict(name="v", profile="none", columns=())):
+        with pytest.raises(ValueError):
+            DC.add_variant(bad["name"], profile=bad["profile"], columns=bad["columns"])
