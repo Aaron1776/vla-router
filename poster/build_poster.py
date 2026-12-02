@@ -44,6 +44,9 @@ def runs(par, parts, size, color=INK, bold=False):
     if isinstance(parts, str):
         parts = [(parts, {})]
     for text, o in parts:
+        if o.get("br"):
+            par.add_line_break()
+            continue
         r = par.add_run()
         r.text = text
         f = r.font
@@ -309,17 +312,17 @@ y += 2.05
 picture(FIG / "fig_a_offline.png", LX, y, LW, "Figure A offline")
 y += fig_h("fig_a_offline.png", LW) + 0.05
 q = box(LX, y, LW, BOTTOM - y, fill=LIGHT, line=BLACK, line_w=2, name="Primary quote")
-MONO = {"font": "Courier New", "size": 17}
+MONO = {"font": "Courier New", "size": 20}
 shape_text(q, [
     [("Amendment 78 output, verbatim (benefit.txt)", {"bold": True, "size": 22, "color": MUTED})],
-    [("PRIMARY: xvla_given_memory, gain_at_10: -0.0069 [-0.0159, -0.0003]", MONO)],
+    # Line break placed at the space after "gain_at_10:" so no number is split.
+    [("PRIMARY: xvla_given_memory, gain_at_10: ", MONO), ("", {"br": True}),
+     ("-0.0069 [-0.0159, -0.0003]", MONO)],
     [("VERDICT: reversed (supported: the 95% interval lies above zero; reversed: below zero; "
       "not shown: zero inside the interval, or no interval)", MONO)],
-    [("every other number is secondary, with no correction for multiple comparisons; "
-      "intervals reported: 64", MONO)],
     [("xvla_given_memory = cascader_hist minus router_hist", {"size": 22, "bold": True})],
-    [("Exploratory: 10 training-seed sets give mean +0.0009, SD 0.0035; "
-      "the registered value is the lowest.", {"size": 20})],
+    [("64 intervals reported, only the primary confirmatory. Exploratory: 10 training-seed "
+      "sets give mean +0.0009, SD 0.0035; the registered value is the lowest.", {"size": 19})],
 ], 22, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, margin=0.2)
 q.text_frame.margin_top = Inches(0.1)
 

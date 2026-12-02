@@ -148,6 +148,19 @@ def fig_usage(w=13.4, h=7.6):
         ax.scatter([x], [y], s=s, marker=m, zorder=z,
                    facecolors=c if solid else "white", edgecolors=c, linewidths=3.2)
 
+    def nolimit_off(x, xt, y_lim, y_nl, c, label=None, lx=0.0, ha="center"):
+        """No-limit tick drawn at xt instead of x (disclosed in the figure note)."""
+        ax.plot([x, xt], [y_lim, y_lim], color=c, linewidth=1.5, alpha=0.6, zorder=1,
+                linestyle=":")
+        ax.plot([xt, xt], [y_lim, y_nl], color=c, linewidth=1.5, alpha=0.6, zorder=1)
+        ax.plot([xt - 0.005, xt + 0.005], [y_nl, y_nl], color=c, linewidth=3,
+                alpha=0.85, zorder=1)
+        if label:
+            below = lx == "below"
+            ax.text(xt if below else xt + lx, y_lim - 1.5 if below else y_nl + 0.8, label,
+                    ha="center" if below else ha, va="top" if below else "bottom",
+                    fontsize=BASE - 7, color=c)
+
     def nolimit(x, y_lim, y_nl, c):
         ax.plot([x, x], [y_lim, y_nl], color=c, linewidth=1.5, alpha=0.5, zorder=1)
         ax.plot([x - 0.006, x + 0.006], [y_nl, y_nl], color=c, linewidth=3,
@@ -155,11 +168,11 @@ def fig_usage(w=13.4, h=7.6):
 
     # no-limit ticks (README 5.3, 5.4)
     nolimit(0.05, 424, 425, RANDOM)
-    nolimit(0.131, 442, 446, RANDOM)  # R2, nudged right of R1
+    nolimit_off(0.125, 0.125, 442, 446, RANDOM, "446", lx=0.006, ha="left")  # R2
     nolimit(0.298, 416, 449, RANDOM)
     nolimit(0.2015, 419, 437, RANDOM)
-    nolimit(0.118, 420, 456, R1C)  # R1, nudged left of R2
-    nolimit(0.130, 432, 434, R3C)
+    nolimit_off(0.125, 0.104, 420, 456, R1C, "456")   # R1 tick shifted left
+    nolimit_off(0.130, 0.1155, 432, 434, R3C, "434", lx="below")   # R3 tick shifted left
 
     pt(0, 408, XVLA, True)                       # X-VLA alone (registered round 1)
     pt(0.05, 424, RANDOM, False)                 # X1 exploratory
@@ -181,16 +194,16 @@ def fig_usage(w=13.4, h=7.6):
     fs = BASE - 4
     ax.text(0.004, 401, "X-VLA alone 408", ha="left", va="top", fontsize=fs, color=INK)
     ax.text(0.047, 428, "random 5%\n424", ha="right", va="bottom", fontsize=fs, color=RANDOM)
-    ax.text(0.118, 444, "random 12.5%  442", ha="right", va="bottom", fontsize=fs,
+    ax.text(0.098, 446, "random 12.5%  442", ha="right", va="bottom", fontsize=fs,
             color=RANDOM, fontweight="bold")
     ax.text(0.304, 411, "random\n29.8%  416", ha="left", va="top", fontsize=fs, color=RANDOM)
     ax.text(0.207, 412, "random 20%  419", ha="left", va="center",
             fontsize=fs, color=RANDOM)
     ax.text(0.125, 416, "R1 privileged\n420", ha="center", va="top", fontsize=fs,
             color=R1C, fontweight="bold")
-    ax.annotate("", (0.131, 435), (0.15, 452),
+    ax.annotate("", (0.133, 434), (0.165, 452),
                 arrowprops=dict(arrowstyle="-", color="#1F6F9F", lw=1.6))
-    ax.text(0.142, 452.5, "R3 early-first 432", ha="left", va="bottom", fontsize=fs,
+    ax.text(0.157, 452.5, "R3 early-first 432", ha="left", va="bottom", fontsize=fs,
             color="#1F6F9F")
     # learned deciders, round 1: direct labels
     ax.text(0.190, 398, "cascader_nospread 398", ha="right", va="center", fontsize=fs - 2, color=CASC)
@@ -206,7 +219,7 @@ def fig_usage(w=13.4, h=7.6):
             fontsize=fs - 2, color=CASC_H)
     ax.text(0.226, 402.5, "router_hist\nafter DAgger", ha="left", va="center",
             fontsize=fs - 2, color=ROUTER_H)
-    ax.text(0.344, 484, "gold band: within 3 points of π0.5 alone\nticks: same run without the limit",
+    ax.text(0.344, 484, "gold band: within 3 points of π0.5 alone\nticks: same run without the limit\n(R1 and R3 ticks shifted sideways to separate them)",
             ha="right", va="top", fontsize=fs - 2, color=MUTED, linespacing=1.4)
 
     ax.set_xlim(-0.012, 0.35)
