@@ -349,13 +349,10 @@ else:
     ph = box(36 - M - QS, FY, QS, QS, fill=WHITE, line=RGBColor(0xC0, 0, 0), line_w=3,
              name="QR placeholder")
     shape_text(ph, [[("QR placeholder", {"bold": True})]], 18, color=RGBColor(0xC0, 0, 0))
-textbox(M, FY + 0.15, 30, 0.6, [
+textbox(M, FY + 0.5, 30, 0.6, [
     [("github.com/Aaron1776/vla-router", {"bold": True}),
      ("        Data: course-restricted Drive link", {})],
 ], size=30, color=INK, name="Footer repo")
-textbox(M, FY + 0.85, 30, 0.5, [
-    [("Full statistics, and which analyses were pre-registered: see the README (QR).", {})],
-], size=24, color=MUTED, name="Footer README")
 
 prs.save(OUT)
 print("wrote", OUT)
