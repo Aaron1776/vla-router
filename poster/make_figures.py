@@ -78,24 +78,27 @@ def ygrid(ax):
 def fig_offline(w=10.2, h=4.3):
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(w, h),
                                  gridspec_kw={"width_ratios": [1.1, 1], "wspace": 1.0})
+    # Registered excess over random escalation at 10%, README 5.1 second table.
     names = ["router", "router_hist", "cascader_nospread", "cascader_hist"]
-    auroc = [0.497, 0.498, 0.483, 0.502]
+    exc = [-0.0060, +0.0016, +0.0015, -0.0052]
+    lo = [-0.0161, -0.0018, -0.0037, -0.0124]
+    hi = [+0.0034, +0.0055, +0.0073, +0.0014]
     cols = [ROUTER, ROUTER_H, CASC, CASC_H]
     y = [3, 2, 1, 0]
-    a1.barh(y, [v - 0.4 for v in auroc], left=0.4, color=cols, height=0.68)
-    a1.axvline(0.5, color=INK, linestyle="--", linewidth=2)
-    a1.text(0.505, 3.55, "chance", ha="left", va="bottom", fontsize=BASE - 4, color=INK)
-    for yi, v in zip(y, auroc):
-        a1.text(0.405, yi, f"{v:.3f}", ha="left", va="center", fontsize=BASE - 2,
-                color="white", fontweight="bold")
-    a1.set_xlim(0.4, 0.6)
-    a1.set_xticks([0.4, 0.5, 0.6])
-    a1.set_ylim(-0.5, 4.1)
+    a1.axvline(0, color=INK, linewidth=2)
+    for yi, v, l, h, c in zip(y, exc, lo, hi, cols):
+        a1.errorbar([v], [yi], xerr=[[v - l], [h - v]], fmt="o", color=c, markersize=15,
+                    capsize=8, elinewidth=3.5, capthick=3)
+    a1.set_xlim(-0.019, 0.011)
+    a1.set_xticks([-0.01, 0, 0.01])
+    a1.set_xticklabels(["-0.01", "0", "+0.01"])
+    a1.set_ylim(-0.9, 3.5)
     a1.set_yticks(y)
     a1.set_yticklabels(names, fontsize=BASE - 4)
-    a1.set_xlabel("benefit AUROC")
-    a1.set_title("Ranking where a call helps", loc="left", fontsize=BASE - 2,
-                 fontweight="bold", x=-0.75)
+    a1.text(-0.0185, -0.75, "every interval includes zero", ha="left", va="bottom",
+            fontsize=BASE - 6, color=MUTED, style="italic")
+    a1.set_title("Gain over random calls\nat 10% (registered)", loc="left", fontsize=BASE - 3,
+                 fontweight="bold", x=-0.95)
     a1.xaxis.grid(True, color=GRID, linewidth=1.2)
     a1.set_axisbelow(True)
 
@@ -118,9 +121,9 @@ def fig_offline(w=10.2, h=4.3):
     a2.set_yticks([-0.015, -0.01, -0.005, 0, 0.005])
     a2.set_yticklabels(["-0.015", "-0.010", "-0.005", "0", "+0.005"])
     a2.set_ylabel("gain at 10%")
-    a2.set_title("Primary, 10 seed sets", loc="left", fontsize=BASE - 2, fontweight="bold", x=-0.6)
+    a2.set_title("Primary, 10 seed sets\n(exploratory)", loc="left", fontsize=BASE - 3, fontweight="bold", x=-0.6)
     ygrid(a2)
-    fig.subplots_adjust(left=0.33, right=0.97, top=0.87, bottom=0.25)
+    fig.subplots_adjust(left=0.33, right=0.97, top=0.8, bottom=0.13)
     save(fig, "fig_a_offline")
 
 
@@ -137,8 +140,8 @@ def fig_usage(w=13.4, h=7.6):
 
 
     # Random escalation line through 0, 5, 12.5, 30 % (README 5.4)
-    rx = [0, 0.05, 0.125, 0.30]
-    ry = [408, 424, 442, 416]
+    rx = [0, 0.05, 0.125, 0.2015, 0.298]
+    ry = [408, 424, 442, 419, 416]
     ax.plot(rx, ry, color=RANDOM, linewidth=4, zorder=2)
 
     def pt(x, y, c, solid, m="o", s=330, z=4):
@@ -152,17 +155,17 @@ def fig_usage(w=13.4, h=7.6):
 
     # no-limit ticks (README 5.3, 5.4)
     nolimit(0.05, 424, 425, RANDOM)
-    nolimit(0.125, 442, 446, RANDOM)
-    nolimit(0.30, 416, 449, RANDOM)
-    nolimit(0.20, 419, 437, RANDOM)
-    nolimit(0.125, 420, 456, R1C)
+    nolimit(0.131, 442, 446, RANDOM)  # R2, nudged right of R1
+    nolimit(0.298, 416, 449, RANDOM)
+    nolimit(0.2015, 419, 437, RANDOM)
+    nolimit(0.118, 420, 456, R1C)  # R1, nudged left of R2
     nolimit(0.130, 432, 434, R3C)
 
     pt(0, 408, XVLA, True)                       # X-VLA alone (registered round 1)
     pt(0.05, 424, RANDOM, False)                 # X1 exploratory
     pt(0.125, 442, RANDOM, True)                 # R2 registered
-    pt(0.30, 416, RANDOM, True)                  # R4 registered
-    pt(0.2015, 419, RANDOM, False, m="D", s=260)  # X2 exploratory
+    pt(0.298, 416, RANDOM, True)                 # R4 registered
+    pt(0.2015, 419, RANDOM, False)               # X2 exploratory
     pt(0.125, 420, R1C, True, m="s")             # R1
     pt(0.130, 432, R3C, True, m="^", s=380)      # R3
     # learned deciders, round 1 (registered)
@@ -176,16 +179,18 @@ def fig_usage(w=13.4, h=7.6):
     pt(0.219, 404, ROUTER_H, False, m="P", s=420)
 
     fs = BASE - 4
-    ax.text(0.004, 401, "X-VLA 408", ha="left", va="top", fontsize=fs, color=INK)
+    ax.text(0.004, 401, "X-VLA alone 408", ha="left", va="top", fontsize=fs, color=INK)
     ax.text(0.047, 428, "random 5%\n424", ha="right", va="bottom", fontsize=fs, color=RANDOM)
     ax.text(0.118, 444, "random 12.5%  442", ha="right", va="bottom", fontsize=fs,
             color=RANDOM, fontweight="bold")
-    ax.text(0.306, 411, "random\n30%  416", ha="left", va="top", fontsize=fs, color=RANDOM)
-    ax.text(0.209, 418, "random at\nDAgger rates 419", ha="left", va="center",
-            fontsize=fs - 2, color=RANDOM)
+    ax.text(0.304, 411, "random\n29.8%  416", ha="left", va="top", fontsize=fs, color=RANDOM)
+    ax.text(0.207, 412, "random 20%  419", ha="left", va="center",
+            fontsize=fs, color=RANDOM)
     ax.text(0.125, 416, "R1 privileged\n420", ha="center", va="top", fontsize=fs,
             color=R1C, fontweight="bold")
-    ax.text(0.137, 425.5, "R3 early-\nfirst 432", ha="left", va="center", fontsize=fs,
+    ax.annotate("", (0.131, 435), (0.15, 452),
+                arrowprops=dict(arrowstyle="-", color="#1F6F9F", lw=1.6))
+    ax.text(0.142, 452.5, "R3 early-first 432", ha="left", va="bottom", fontsize=fs,
             color="#1F6F9F")
     # learned deciders, round 1: direct labels
     ax.text(0.190, 398, "cascader_nospread 398", ha="right", va="center", fontsize=fs - 2, color=CASC)
@@ -195,11 +200,11 @@ def fig_usage(w=13.4, h=7.6):
     ax.text(0.17, 384, "round 1 learned deciders\n(registered)", ha="center", va="center",
             fontsize=fs - 2, color=INK, style="italic")
     for xp in (0.202, 0.270):
-        ax.annotate("", (xp, 431), (0.236, 453),
+        ax.annotate("", (xp, 431), (0.285, 453),
                     arrowprops=dict(arrowstyle="-", color=CASC_H, lw=1.6))
-    ax.text(0.236, 453, "cascader_hist after\nDAgger, 2 seeds", ha="center", va="bottom",
+    ax.text(0.285, 453, "cascader_hist after\nDAgger, 2 seeds", ha="center", va="bottom",
             fontsize=fs - 2, color=CASC_H)
-    ax.text(0.226, 404, "router_hist\nafter DAgger", ha="left", va="center",
+    ax.text(0.226, 402.5, "router_hist\nafter DAgger", ha="left", va="center",
             fontsize=fs - 2, color=ROUTER_H)
     ax.text(0.344, 484, "gold band: within 3 points of π0.5 alone\nticks: same run without the limit",
             ha="right", va="top", fontsize=fs - 2, color=MUTED, linespacing=1.4)
@@ -265,6 +270,8 @@ def fig_limit(w=13.4, h=4.3):
                 fontweight="bold", color="white" if False else INK,
                 bbox=dict(boxstyle="round,pad=0.2", fc=GOLD, ec="none"))
     ax.set_ylim(base, 492)
+    ax.text(0.005, 0.99, "axis starts at 380", transform=ax.transAxes, ha="left", va="top",
+            fontsize=BASE - 7, color=MUTED, style="italic")
     ax.set_yticks([380, 400, 420, 440, 460, 480])
     ax.set_xticks(x)
     ax.set_xticklabels([f"{l}\n{s}" for l, s in zip(labels, share)], fontsize=BASE - 5)
@@ -301,10 +308,12 @@ def fig_dagger(w=10.2, h=4.0):
         ax.text(i, v + 2, str(v), ha="center", va="bottom", fontsize=BASE,
                 fontweight="bold", color=INK)
     ax.set_ylim(base, 445)
+    ax.text(0.005, 0.99, "axis starts at 340", transform=ax.transAxes, ha="left", va="top",
+            fontsize=BASE - 7, color=MUTED, style="italic")
     ax.set_yticks([340, 360, 380, 400, 420, 440])
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=BASE - 5)
-    ax.set_ylabel("of 500")
+    ax.set_ylabel("successes")
     from matplotlib.transforms import blended_transform_factory
     tr = blended_transform_factory(ax.transData, ax.transAxes)
     for i in x:

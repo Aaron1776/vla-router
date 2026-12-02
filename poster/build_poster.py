@@ -197,6 +197,13 @@ TOP = 4.2
 BOTTOM = 22.75  # columns end here; footer below
 
 
+def tag_custom(x, y, w, text, style):
+    st = TAGS[style]
+    s = box(x, y, w, 0.44, fill=st["fill"], line=st["line"], line_w=3,
+            shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5, name=f"Tag {text}")
+    shape_text(s, [[(text, {"bold": True})]], 17, color=st["color"], margin=0.05)
+
+
 def tag_w(label):
     return 0.33 * len(label) * 0.62 + 0.5
 
@@ -216,8 +223,10 @@ box(0, 0, 36, 3.6, fill=BLACK, name="Title band")
 textbox(M, 0.3, 34.8, 1.4, [[("When should a small robot policy call a big one?", {"bold": True})]],
         size=92, color=WHITE, name="Title")
 textbox(M, 1.78, 34.8, 0.8,
-        [[("Under a time budget, a few calls spread thinly beat learned routing.", {})]],
-        size=50, color=GOLD, name="Subtitle")
+        [[("Under a time limit, learned routing did not beat the small model alone; "
+           "a few random calls spread thinly did. ", {}),
+          ("(exploratory)", {"size": 28})]],
+        size=40, color=GOLD, name="Subtitle")
 textbox(M, 2.75, 34.8, 0.6,
         [[("Oscar Rodriguez and Miguel Ramirez-Aleman", {"bold": True}),
           ("     CSCI 5942 AI Engineering, CU Boulder     December 3, 2026", {})]],
@@ -256,9 +265,11 @@ arrow(xx + bw, dy + bh / 2, dx, dy + bh / 2)
 
 ry = dy + bh + 0.85
 b5 = box(dx, ry, bw, bh, fill=WHITE, line=INK, line_w=2.5, name="Network box")
-shape_text(b5, [[("Network", {"bold": True})], [("60 ms, 5% drops", {"size": 20})]], 24)
+shape_text(b5, [[("Network", {"bold": True})], [("60 ms median,", {"size": 18})],
+                [("5% failures, retried", {"size": 18})]], 22)
 b6 = box(xx, ry, bw, bh, fill=BLACK, line=BLACK, line_w=2.5, name="pi05 box")
-shape_text(b6, [[("π0.5 4.1B", {"bold": True})], [("remote", {"size": 20})]], 24, color=WHITE)
+shape_text(b6, [[("π0.5 4.1B", {"bold": True})], [("as loaded, remote", {"size": 20})]], 24,
+           color=WHITE)
 arrow(dx + bw / 2, dy + bh, dx + bw / 2, ry)
 textbox(dx + bw / 2 + 0.12, dy + bh + 0.2, 1.6, 0.45, [[("escalate", {"bold": True})]], size=22,
         color=INK, name="Escalate label")
@@ -273,7 +284,7 @@ c1 = box(LX, cy, 5.0, 1.0, fill=GOLD, name="Time limit callout")
 shape_text(c1, [[("Time limit ", {"bold": True}), ("30 to 62 s per task, simulated clock", {})]],
            24, align=PP_ALIGN.LEFT, margin=0.18)
 c2 = box(LX + 5.2, cy, 5.0, 1.0, fill=WHITE, line=BLACK, line_w=2.5, name="Budget callout")
-shape_text(c2, [[("Budget ", {"bold": True}), ("260 π0.5 steps (26 calls) per episode", {})]],
+shape_text(c2, [[("Budget ", {"bold": True}), ("260 π0.5 steps per episode (up to 26 calls)", {})]],
            24, align=PP_ALIGN.LEFT, margin=0.18)
 y = cy + 1.0 + 0.3
 
@@ -288,18 +299,20 @@ heading(LX, y, LW, 2, "Registered answer")
 tag_right(LX + LW, y, "REGISTERED")
 y += 1.0
 textbox(LX, y, LW, 2.0, [
-    [("Offline: no decider ranks where a call helps above chance.", {})],
-    [("Live, within the limit: ", {}), ("378, 392, 398, 379", {"bold": True}),
+    [("Offline: no decider beats random calls at the same rate.", {})],
+    [("Live, within the limit: router ", {}), ("378", {"bold": True}), (", router_hist ", {}),
+     ("392", {"bold": True}), (", cascader_nospread ", {}), ("398", {"bold": True}),
+     (", cascader_hist ", {}), ("379", {"bold": True}),
      (" vs X-VLA alone 408 (π0.5 451).", {})],
-], bullets=True, space_after=6, name="Registered bullets")
-y += 2.0
+], size=26, bullets=True, space_after=6, name="Registered bullets")
+y += 2.3
 picture(FIG / "fig_a_offline.png", LX, y, LW, "Figure A offline")
 y += fig_h("fig_a_offline.png", LW) + 0.1
 q = box(LX, y, LW, BOTTOM - y, fill=LIGHT, line=BLACK, line_w=2, name="Primary quote")
 shape_text(q, [
     [("Amendment 78 primary, verbatim:", {"bold": True, "size": 22, "color": MUTED})],
-    [("“Primary: cascader_hist minus router_hist, gain at 10% = -0.0069 "
-      "[-0.0159, -0.0003]. VERDICT: reversed”", {})],
+    [("[PLACEHOLDER: exact PRIMARY and VERDICT lines from benefit.txt, pending "
+      "from the sealed runner]", {"bold": True, "color": RGBColor(0xC0, 0x00, 0x00)})],
     [("Beside it (exploratory): 10 training-seed sets give mean +0.0009, SD 0.0035; "
       "the registered value is the lowest.", {"size": 22})],
 ], 24, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.MIDDLE, margin=0.22)
@@ -308,38 +321,38 @@ shape_text(q, [
 y = TOP
 k = box(CX, y, CW, 1.75, fill=BLACK, name="K1 callout")
 shape_text(k, [
-    [("Learned routing lost to random calls at the same usage",
-      {"bold": True, "color": GOLD, "size": 32})],
+    [("The learned cascader lost to random calls at its own usage",
+      {"bold": True, "color": GOLD, "size": 30})],
     [("cascader_hist minus random at matched usage: ", {}),
      ("-0.074 [-0.112, -0.034], Holm p 0.0009", {"bold": True}),
-     ("  (K1, registered)", {"color": GOLD})],
+     (", task sign-flip p 0.055", {}), ("  (K1, registered)", {"color": GOLD})],
 ], 26, color=WHITE, align=PP_ALIGN.LEFT, margin=0.3)
 y += 1.75 + 0.35
 
 heading(CX, y, CW, 3, "Bunched calls run out of time")
 tag_right(CX + CW, y, "EXPLORATORY")
 y += 0.95
-textbox(CX + 1.0, y, CW - 1.0, 0.45,
-        [[("Solid points: registered runs. Hollow points: exploratory runs.",
-           {"italic": True})]], size=22, color=MUTED, name="Figure C key")
-y += 0.5
 picture(FIG / "fig_c_usage.png", CX, y, CW, "Figure C usage")
 y += fig_h("fig_c_usage.png", CW)
 textbox(CX, y, CW, 0.5, [
-    [("Thin random calls (12.5%) reach 442; learned deciders sit below X-VLA alone.",
+    [("Random at 12.5% reaches 442; round 1 learned deciders sit below X-VLA alone.",
       {"bold": True})],
-], size=24, color=INK, name="Figure C caption")
-y += 0.95
+    [("Random runs use per-task rates from different sources; not a fitted dose-response.",
+      {"color": MUTED})],
+], size=22, color=INK, space_after=2, name="Figure C caption")
+y += 1.05
 
 heading(CX, y, CW, 4, "Same calls, different timing")
-tag_right(CX + CW, y, "REGISTERED")
+tag_custom(CX + CW - 3.3, y - 0.05, 3.3, "K3 REGISTERED", "REGISTERED")
+tag_custom(CX + CW - 3.3, y + 0.47, 3.3, "READING EXPLORATORY", "EXPLORATORY")
 y += 0.95
 picture(FIG / "fig_d_limit.png", CX, y, CW, "Figure D limit")
 y += fig_h("fig_d_limit.png", CW) + 0.05
 textbox(CX, y, CW, BOTTOM - y, [
     [("R1 calls early in scenes known to fail; R2 spreads the same calls at random. "
       "R1 loses ", {}), ("36", {"bold": True}), (" to the limit, R2 only ", {}),
-     ("4", {"bold": True}), (". K3: -0.044, Holm p 0.021 (reading exploratory).", {})],
+     ("4", {"bold": True}), (". K3, R1 minus R2: -0.044 [-0.076, -0.012], Holm p 0.021, "
+                             "sign-flip p 0.19.", {})],
 ], size=26, name="K3 text")
 
 # ---- RIGHT column -------------------------------------------------------------
@@ -352,7 +365,7 @@ shape_text(les, [[("Single-call labels don't price the time cost of repeated cal
                    {"bold": True})]], 36, color=BLACK, align=PP_ALIGN.LEFT, margin=0.3)
 y += 1.95
 textbox(RX, y, RW, 2.2, [
-    [("Selection: ", {"bold": True}), ("no input signals where a call helps.", {})],
+    [("Selection: ", {"bold": True}), ("no usable signal found in the inputs.", {})],
     [("Budgeting: ", {"bold": True}),
      ("too many calls, too close together; the limit cut those episodes.", {})],
 ], bullets=True, space_after=6, name="Lesson bullets")
@@ -363,23 +376,24 @@ tag_right(RX + RW, y, "EXPLORATORY")
 y += 1.0
 textbox(RX, y, RW, 1.5, [
     [("Retrained cascader_hist: ", {}), ("379 to 428", {"bold": True}),
-     (" on two seeds. Random at its rates: ", {}), ("419", {"bold": True}),
-     (". It called less, not better.", {"bold": True})],
-], size=BODY, name="DAgger text")
-y += 1.45
+     (" on two seeds. ", {}),
+     ("Fewer time-limit cuts, not better targeting: ", {"bold": True}),
+     ("decider minus random at its rates +0.018 [-0.012, +0.048], p 0.32 (seed 0).", {})],
+], size=26, name="DAgger text")
+y += 1.6
 picture(FIG / "fig_e_dagger.png", RX, y, RW, "Figure E DAgger")
-y += fig_h("fig_e_dagger.png", RW) + 0.25
+y += fig_h("fig_e_dagger.png", RW) + 0.1
 
 heading(RX, y, RW, 7, "Engineering")
 tag_right(RX + RW, y, "VERIFIED")
 y += 0.95
 textbox(RX, y, RW, 2.3, [
     [("Spark reproduces L4 Phase 0: 403 vs 398 (p 0.625).", {})],
-    [("MSAA rendering not bit-repeatable (4 of 120 pairs).", {})],
+    [("MSAA rendering not bit-repeatable: 11 of 120 repeat pairs diverged, 4 changed outcome.", {})],
     [("π0.5 depends on batch position: one request at a time.", {})],
     [("Client keep-alive race fixed; 4 episodes rerun.", {})],
 ], size=26, bullets=True, space_after=2, name="Engineering bullets")
-y += 2.3
+y += 2.65
 
 heading(RX, y, RW, 8, "Future work")
 y += 0.95
@@ -387,7 +401,8 @@ textbox(RX, y, RW, BOTTOM - y, [
     [("Episode-level, time-aware policy, learned off-policy from the random runs. "
       "Bar to beat: ", {}), ("random at 12.5% usage, 442/500", {"bold": True}),
      (" (panel 3).", {})],
-    [("Miguel's headroom result: π0.5, not X-VLA resampling, is where rescues are.", {})],
+    [("Miguel's headroom result ", {}), ("(exploratory)", {"bold": True, "color": DARKGOLD}),
+     (": π0.5, not X-VLA resampling, is where rescues are.", {})],
 ], size=26, bullets=True, space_after=4, name="Future bullets")
 
 # ---- footer -------------------------------------------------------------------
