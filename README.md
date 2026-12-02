@@ -21,12 +21,14 @@ that sees only the observation (a **router**), when both pay the same overhead?
 
 **The answer (registered).** Neither the router nor the cascader learned when to escalate.
 
-- Offline, no decider ranks the benefit of a π0.5 call above chance on held-out tasks (benefit AUROC 0.48 to 0.50).
+- Offline, no decider ranks the benefit of a π0.5 call above chance on held-out tasks: no variant's gain exceeds
+  random escalation at the same rate (registered; an exploratory benefit AUROC is 0.48 to 0.50).
   The pre-registered primary contrast, `cascader_hist` minus `router_hist` at a 10% escalation rate, is -0.0069
   [-0.0159, -0.0003]; by the registered rule the verdict is "reversed".
 - Live, under the time limit, no learned decider beat X-VLA alone: 378, 392, 398 and 379 successes of 500 against
   X-VLA's 408. π0.5 alone scores 451 within the limit and 479 without it.
-- `cascader_hist` lost to random escalation at its own usage: -0.074 [-0.112, -0.034], Holm p = 0.0009.
+- `cascader_hist`, the one decider with a matched random run, lost to random escalation at its own usage: -0.074
+  [-0.112, -0.034], Holm p = 0.0009.
 
 **Why (exploratory).** A few random calls, spread thinly, recover most of the gap: random escalation on about
 12.5% of steps scores 442 of 500 within the limit. Concentrated calls, whether learned or placed with privileged
@@ -263,7 +265,7 @@ intervals (episodes resampled within task). The three key comparisons K1 to K3 a
 | Rule | Set where | Outcome |
 | --- | --- | --- |
 | Stop if the gap between the two models is below 15 points | `docs/CONCEPT.md` §4 | Measured gap: 13.2 points with each model at its own step limit, 14.6 with both at 520 steps (V37). The gap is under the bar. The team accepted it as enough to route (D2), which supersedes the 15-point number. The rule was relaxed after the measurement, and we say so. |
-| Stop if every routing signal has AUROC below 0.65 for small-model failure on held-out tasks | `docs/CONCEPT.md` §4 | Design study on the Spark's base rollouts, compared only at equal step: router 0.628, router + history 0.669, cascader 0.658, cascader + history 0.699 (`docs/notes/cascader-intent-screen.md`); the plain router is under the bar. On the Phase 1 labels the quantity that matters, the benefit of a call, is ranked at chance by every decider: AUROC 0.48 to 0.50 (registered). Under the spirit of this rule the project stops here and reports the negative as the finding, which is what this README does. |
+| Stop if every routing signal has AUROC below 0.65 for small-model failure on held-out tasks | `docs/CONCEPT.md` §4 | Design study on the Spark's base rollouts, compared only at equal step: router 0.628, router + history 0.669, cascader 0.658, cascader + history 0.699 (`docs/notes/cascader-intent-screen.md`); the plain router is under the bar. On the Phase 1 labels the quantity that matters, the benefit of a call, is ranked at chance by every decider: no gain over random at the same rate (registered), benefit AUROC 0.48 to 0.50 (exploratory). Under the spirit of this rule the project stops here and reports the negative as the finding, which is what this README does. |
 | Stop before Phase 1 if too few labelled points would be positive | amendments 58 and 62, set before the pilot's results | Fired for the spread-sampling cascader: 0 of 59. Re-plan: `cascader_nospread` became the headline cascader, the spread variants became ablations, and branches b3 and b4 were dropped (amendment 63). Under the router's profile 13 of 56 were positive (S21). |
 | Spark reproduction: exact McNemar p at least 0.05 against the L4 and against the reference run | `ops/spark/README.md` on `spark-port`, written before the runs | Passed for both models (V49). |
 | DAgger go or no-go | `docs/plan-to-dec3.md` | No-go on Nov 27, on the offline result and the time left (`docs/amendment-followup-draft.md`, item 1). It was later run anyway as exploratory work. |
@@ -320,7 +322,7 @@ All four variants were evaluated live (amendment 78; section 5.2).
 
 - **Rendering on the Spark is not bit-repeatable.** With the simulator's stock 4x MSAA, one frozen state rendered
   300 times gives two images that differ by one level at one pixel (V44). Over 120 repeated episode pairs, 109
-  were identical and 4 changed outcome (3.3%), all in task 8 (V45). Turning MSAA off changes outcomes, so we kept
+  were bit-identical and 11 diverged; of those 11, 4 changed outcome (3.3% of pairs), all in task 8 (V45). Turning MSAA off changes outcomes, so we kept
   it and treat Spark results statistically (D5). The Spark golden set of 5 decision points, chosen outside tasks 3
   and 8, replays exactly in 10 of 10 fresh processes (V52).
 - **π0.5 on the Spark depends on batch position.** At 2 to 6 rows the GPU's bfloat16 matrix kernel rounds
@@ -352,9 +354,17 @@ his sign-off are listed at the top of the results document.
 
 ### 5.1 Offline: the pre-registered 2 x 2 on Phase 1 labels (registered, amendment 78)
 
-The registered result, verbatim from the analysis output:
+The registered result: lines 24 to 26 of `benefit.txt` in the sealed analysis folder on the Spark
+(`$SPARK_WORK/vlar-data/sealed/benefit/`; file SHA-256
+`f488bc06e15efc76637510fcbc4d8c41b2b2919864312a3d18dcf28349d98fe7`), unchanged:
 
-> Primary: `cascader_hist` minus `router_hist`, gain at 10% = -0.0069 [-0.0159, -0.0003]. VERDICT: reversed
+```text
+PRIMARY: xvla_given_memory, gain_at_10: -0.0069 [-0.0159, -0.0003]
+VERDICT: reversed (supported: the 95% interval lies above zero; reversed: below zero; not shown: zero inside the interval, or no interval)
+every other number is secondary, with no correction for multiple comparisons; intervals reported: 64
+```
+
+`xvla_given_memory` is `cascader_hist` minus `router_hist`, and `gain_at_10` is the gain at a 10% escalation rate.
 
 Beside it, as the amendment draft requires (exploratory): retraining with 10 training-seed sets gives a primary
 with mean +0.0009 and standard deviation 0.0035, and the registered -0.0069 is the lowest of the ten: -0.0069,
@@ -382,9 +392,14 @@ The same gains minus random escalation at the same rate (registered, same file):
 | `cascader_hist` | -0.0052 [-0.0124, +0.0014] | -0.0052 [-0.0152, +0.0046] | -0.0066 [-0.0161, +0.0019] |
 
 No variant's excess over random is above zero at any of the three operating points, and two are below it at the
-chosen λ. The benefit AUROC (the weighted AUROC of the escalation score for "b2 beat b1", mean over tasks) is
-0.497, 0.498, 0.483 and 0.502 in the same order, as recomputed in `docs/notes/2x2-second-opinion.md` §1.3
-(exploratory recomputation of a registered quantity). The deciders do predict failure weakly (failure AUROC 0.61
+chosen λ. That is the registered basis for "at chance".
+
+The benefit AUROC is an exploratory figure, not part of the registered report: the weighted AUROC of the
+escalation score for "b2 beat b1", mean over tasks, recomputed from the saved test predictions in
+`docs/notes/2x2-second-opinion.md` §1.3. It is 0.497 (`router`), 0.498 (`router_hist`), 0.483 (`cascader_nospread`)
+and 0.502 (`cascader_hist`). The note does not name the deciders; the order is confirmed from its script (`a3.py`,
+which loops over the variants in this order), kept with the working notes outside the repository. Per task the
+value swings from 0.17 to 0.87. The deciders do predict failure weakly (failure AUROC 0.61
 to 0.65); they do not predict where a call helps.
 
 Contrasts (registered, same file):
@@ -441,7 +456,9 @@ Key comparisons, Holm-corrected over the family of three, pooled over 10 tasks:
 | K2, timing | R3 minus R2 | -0.020 | 0.34 | 0.43 |
 | K3, knowing where X-VLA fails | R1 minus R2 | **-0.044** [-0.076, -0.012] | 0.021 | 0.19 |
 
-- **K1:** the learned cascader did worse than random escalation at its own usage.
+- **K1:** the learned cascader did worse than random escalation at its own usage. K1 covers `cascader_hist` only:
+  it is the one decider with a matched random run, so it does not show that the other three lost to random. The
+  task-level sign-flip test is not significant (p = 0.055).
 - **K3:** R1 and R2 make the same number of calls. R1, which knows which scenes fail and calls early in them,
   loses 36 successes to the time limit; R2, which spreads the same calls at random, loses 4. Without the limit R1
   is ahead, 456 to 446.
@@ -498,8 +515,8 @@ Source: `docs/notes/dagger-round.md` (from branch `dagger-round`) and the result
 
 The learned deciders failed at two things (`docs/results-2026-11-29.md`):
 
-- **Selection.** Their inputs carry no usable signal of where a π0.5 call helps (benefit AUROC about 0.5,
-  registered), and which episodes fail is mostly a property of the scene (exploratory).
+- **Selection.** Their inputs carry no usable signal of where a π0.5 call helps (no gain over random, registered;
+  benefit AUROC about 0.5, exploratory), and which episodes fail is mostly a property of the scene (exploratory).
 - **Budgeting.** Labels that price one call in isolation, with X-VLA continuing after it, never see that repeated
   calls in one episode use up its time. The deciders called too often and concentrated their calls, which a
   per-episode time limit punishes. Every live improvement came from calling less (exploratory).
@@ -631,8 +648,9 @@ with `ops/spark/evaluate.py` and run through step 690 (`docs/amendment-followup-
 command lines are in each run's provenance on the Spark and are not reproduced here. The DAgger rounds are driven
 by `ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`).
 
-**Data availability.** **TBD** (section 8). The Phase 1 records (snapshots, features, labels) and the Spark's
-evaluation records are not in the repository. The small per-episode result files for Phase 0 on both machines are
+**Data availability.** The records are not in the repository. The Spark package (evaluation, baseline and DAgger
+records) is in Oscar's course-restricted Drive folder, and the L4 data (Phase 0 and Phase 1 records: snapshots,
+features, labels) is in Miguel's. Link: **TBD** until shared (section 8). The small per-episode result files for Phase 0 on both machines are
 in `References/`.
 
 ## 7. Limits
@@ -660,7 +678,7 @@ in `References/`.
 | Final cloud spend and VM hours | Miguel's ledger |
 | Exact command lines of the baseline runs R1 to R4, X1, X2 (section 6) | Copy from the run provenance on the Spark, if wanted |
 | Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Rerun `clock_charges.py` on the base event logs; the round 1 mix is reported instead |
-| Data availability | Agree with Miguel how the records are shared |
+| Link to the data folders | Oscar and Miguel share the course-restricted Drive links |
 | Merge of the branches into `main` | Miguel's agreement |
 | Poster size | Ask the instructors (`docs/poster-outline.md`) |
 

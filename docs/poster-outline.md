@@ -101,18 +101,28 @@ The centre column gets about 40% of the width.
 
 - **Heading label:** REGISTERED (amendment 78).
 - **Message:** offline, every decider ranks the benefit of a call at chance; live, none beats X-VLA alone.
-- **Quote, verbatim, in a box:** "Primary: `cascader_hist` minus `router_hist`, gain at 10% = -0.0069
-  [-0.0159, -0.0003]. VERDICT: reversed". Directly beside it, same size: "Across 10 training-seed sets
+- **Quote in a box:** lines 24 to 26 of the registered `benefit.txt`, unchanged (source and SHA-256 in `README.md`
+  5.1):
+
+```text
+PRIMARY: xvla_given_memory, gain_at_10: -0.0069 [-0.0159, -0.0003]
+VERDICT: reversed (supported: the 95% interval lies above zero; reversed: below zero; not shown: zero inside the interval, or no interval)
+every other number is secondary, with no correction for multiple comparisons; intervals reported: 64
+```
+
+  Under it: "`xvla_given_memory` is `cascader_hist` minus `router_hist`." Directly beside it, same size: "Across 10 training-seed sets
   (exploratory): mean +0.0009, SD 0.0035; the registered value is the lowest of the ten."
-- **Figure F5:** left, four bars of benefit AUROC (0.497, 0.498, 0.483, 0.502) on an axis from 0.4 to 0.6 with
-  the 0.5 line. Right, the ten seed-set values of the primary as dots with the registered one marked and its
+- **Figure F5:** left, marked EXPLORATORY in the figure: four bars of benefit AUROC (`router` 0.497, `router_hist`
+  0.498, `cascader_nospread` 0.483, `cascader_hist` 0.502; recomputed in `docs/notes/2x2-second-opinion.md`, not in
+  the registered report) on an axis from 0.4 to 0.6 with the 0.5 line. A registered alternative for this half: excess
+  over random at 10% (-0.0060, +0.0016, +0.0015, -0.0052, every interval including zero). Right, the ten seed-set values of the primary as dots with the registered one marked and its
   interval drawn.
 - **Table T5 (live round 1, of 500, within the limit):** X-VLA alone 408; `router` 378 (-0.060, p 0.007);
   `router_hist` 392 (-0.032, p 0.12); `cascader_nospread` 398 (-0.020, p 0.22); `cascader_hist` 379 (-0.058,
   p 0.004); π0.5 alone 451 (479 without the limit). Add two columns: π0.5 share (0.312, 0.291, 0.198, 0.300) and
   time-limit endings (95, 94, 72, 110).
 - **Third registered line:** K1, `cascader_hist` minus random at its own usage: -0.074 [-0.112, -0.034], Holm
-  p 0.0009.
+  p 0.0009, sign-flip p 0.055. K1 covers `cascader_hist` only; do not word it as "learned routing lost to random".
 - **Caption:** "Pre-registered analysis and evaluation. The verdict is reported as logged; the seed spread shows
   it is not evidence that X-VLA's information hurts."
 
@@ -166,8 +176,8 @@ The centre column gets about 40% of the width.
 - **Figure F2:** grouped bars per task, X-VLA successes of 50: reference run, L4, Spark. Totals 405, 398, 403.
 - **Table T2:** exact McNemar: L4 against the reference p = 0.47 (S22); Spark against the L4 p = 0.625; Spark
   against the reference p = 0.878; π0.5 parity 97, 94, 90 of 100 with p = 0.289 and 0.065 (V49).
-- **Table T3, two rows:** rendering on the Spark is not bit-repeatable (4 of 120 repeated episode pairs changed
-  outcome, all task 8; V45), so Spark results are statistical; π0.5 depends on batch position there (V50), so it
+- **Table T3, two rows:** rendering on the Spark is not bit-repeatable (11 of 120 repeated episode pairs diverged,
+  4 changed outcome, all task 8; V45), so Spark results are statistical; π0.5 depends on batch position there (V50), so it
   serves one request at a time (1,272 of 1,272 exact; V51).
 - **Caption:** "Pass criteria were written before the Spark runs. π0.5 on task 8 is the one visible difference
   (4 of 10 on the Spark against 8 on the L4), unexplained; task 8 is one of the two tasks whose rendering is not
@@ -213,7 +223,7 @@ The centre column gets about 40% of the width.
 | Backup | Per-task success and time-limit endings, round 1 against post-DAgger `cascader_hist` | The per-task line in `docs/notes/dagger-round.md` | Yes |
 
 Dropped from the earlier outline: benefit curves (all four are at chance, so the AUROC bars say it in less space)
-and the forest plot of contrasts (the primary is quoted verbatim instead). The forest plot can return as a backup figure from the contrast
+and the forest plot of contrasts (the primary's lines are quoted from the report instead). The forest plot can return as a backup figure from the contrast
 table in `README.md` 5.1; the curves would need `benefit.json` copied from the Spark.
 
 ## Figure scripts needed (not written yet)
