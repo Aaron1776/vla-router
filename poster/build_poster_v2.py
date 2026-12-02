@@ -299,7 +299,7 @@ y += 1.4
 
 
 def statement(y, text):
-    textbox(RX, y, RW, 1.4, [[(text, {"bold": True})]], size=40, color=BLACK,
+    textbox(RX, y, RW, 1.4, [[(text, {"bold": True})]], size=36, color=BLACK,
             name="Takeaway " + text[:20])
 
 
@@ -312,7 +312,7 @@ def small(y, text, h=1.0):
     textbox(RX, y, RW, h, [[(text, {})]], size=30, color=MUTED, name="Note " + text[:20])
 
 
-GAPR = 1.0  # spacing between takeaways, balanced so the Next box ends near 21.8 in
+GAPR = 0.5  # spacing between takeaways, balanced so the Next box ends near 21.8 in
 
 # 1
 statement(y, "The learned cascader lost to random calls at the same usage")
@@ -331,11 +331,11 @@ y += 1.45 + GAPR
 
 # 3
 textbox(RX, y, RW, 1.4, [[("DAgger (retraining on its own runs) made it call less, "
-                          "not better", {"bold": True})]], size=40, color=BLACK,
+                          "not better than random", {"bold": True})]], size=36, color=BLACK,
         name="Takeaway DAgger")
 y += 1.45
 picture(FIG / "v2_dagger.png", RX, y, RW, "DAgger chart")
-y += fig_h("v2_dagger.png", RW) + 0.4
+y += fig_h("v2_dagger.png", RW) + 0.3
 
 nx = box(RX, y, RW, 1.8, fill=GOLD, name="Next box")
 shape_text(nx, [[("Next: ", {"bold": True}),
