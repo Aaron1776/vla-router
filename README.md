@@ -649,8 +649,9 @@ command lines are in each run's provenance on the Spark and are not reproduced h
 by `ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`).
 
 **Data availability.** The full records are not public: some files name cloud resources, and the tokenizer cache comes
-from a gated model with its own license. They are available to graders through course-restricted Drive folders. The L4
-labels and the Spark runs are separate datasets, collected on different platforms.
+from a gated model with its own license. The Spark package can be viewed by anyone signed in with a CU Boulder account;
+the L4 data is available to graders through a course-restricted Drive folder. The L4 labels and the Spark runs are
+separate datasets, collected on different platforms.
 
 - **Spark package** (evaluation, baseline and DAgger records, analysis outputs, and the best-epoch checkpoints of the four
   2 x 2 deciders; one 2.24 GB tar with its SHA-256):
