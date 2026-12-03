@@ -709,6 +709,8 @@ The small per-episode result files for Phase 0 on both machines are in `Referenc
   (from branch `dagger-round`).
 - [docs/cascader-design.md](docs/cascader-design.md), [docs/label-split-review.md](docs/label-split-review.md):
   design reasoning.
+- [poster/poster-final.pdf](poster/poster-final.pdf): the poster as printed (36 x 24 in). The other files in `poster/`
+  are earlier versions.
 - [docs/poster-outline.md](docs/poster-outline.md): the poster skeleton and the list of figures.
 - `docs/SPEC.md`, `docs/STATUS.md`, `docs/PILOT-REPORT-2026-11-25.md` (from branch `harness-v1`): the design, its
   amendment log and the pilot.
