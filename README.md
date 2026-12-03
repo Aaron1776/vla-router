@@ -648,10 +648,22 @@ with `ops/spark/evaluate.py` and run through step 690 (`docs/amendment-followup-
 command lines are in each run's provenance on the Spark and are not reproduced here. The DAgger rounds are driven
 by `ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`).
 
-**Data availability.** The records are not in the repository. The Spark package (evaluation, baseline and DAgger
-records) is in Oscar's course-restricted Drive folder, and the L4 data (Phase 0 and Phase 1 records: snapshots,
-features, labels) is in Miguel's. Link: **TBD** until shared (section 8). The small per-episode result files for Phase 0 on both machines are
-in `References/`.
+**Data availability.** The full records are not public: some files name cloud resources, and the tokenizer cache comes
+from a gated model with its own license. They are available to graders through course-restricted Drive folders. The L4
+labels and the Spark runs are separate datasets, collected on different platforms.
+
+- **Spark package** (evaluation, baseline and DAgger records, analysis outputs, and the best-epoch checkpoints of the four
+  2 x 2 deciders; one 2.24 GB tar with its SHA-256):
+  <https://drive.google.com/drive/folders/1fzzbTHBQEa36ICS0pYx9J5sqbWPPMIOI>. Other checkpoints on request.
+- **L4 Phase 1 data** (parts 1 and 2: labels, records and images, about 12 GB, with SHA256SUMS): in Miguel's folder.
+  Link: **TBD** (section 8). Snapshots and containers (parts 3 and 4) on request.
+- **Model weights:** from the Hugging Face Hub at the pinned versions.
+- **`base-runs.csv`:** the Spark package includes a copy of `References/l4-phase0/runs/base-runs.csv`, which comes from the
+  L4 dataset and defines R1's scenes. SHA-256
+  `7c152690711ea6463061cc88fb63faf0ea003a9e64f6f499abd67a66c026e5b9`. `References/spark-phase0/runs/base-runs.csv` is a
+  different file with the same name.
+
+The small per-episode result files for Phase 0 on both machines are in `References/`.
 
 ## 7. Limits
 
@@ -678,9 +690,7 @@ in `References/`.
 | Final cloud spend and VM hours | Miguel's ledger |
 | Exact command lines of the baseline runs R1 to R4, X1, X2 (section 6) | Copy from the run provenance on the Spark, if wanted |
 | Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Rerun `clock_charges.py` on the base event logs; the round 1 mix is reported instead |
-| Link to the data folders | Oscar and Miguel share the course-restricted Drive links |
-| Merge of the branches into `main` | Miguel's agreement |
-| Poster size | Ask the instructors (`docs/poster-outline.md`) |
+| Link to the L4 data folder | Miguel's course-restricted Drive link |
 
 ## Documents
 
