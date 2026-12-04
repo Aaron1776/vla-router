@@ -5,7 +5,7 @@ Final submission for the poster session on December 3, 2026.
 
 > **Status, 2026-12-01.** Results are in. Every result is labelled **registered** (its analysis was fixed before
 > the run it governs) or **exploratory** (decided after results were seen, uncorrected). The few items still
-> missing are marked **TBD** and listed in section 8.
+> missing are listed in section 8.
 
 ## Summary
 
@@ -173,7 +173,7 @@ the L4 base rollout failed, X-VLA failed again in 60% on the Spark's evaluation 
 
 | Machine | Used for | Measured |
 | --- | --- | --- |
-| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final spend and VM hours **TBD** (section 8) |
+| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final spend and VM hours were not finalized at submission (section 8) |
 | NVIDIA DGX Spark (GB10, aarch64, 121 GiB) | Reproduction, training, evaluation, DAgger | Rows below |
 | Colab GPU | Reference run | V36 to V38; the GPU model is uncertain (U18) |
 
@@ -645,7 +645,7 @@ EVAL_METHOD=decider EVAL_TAG=${d}_f${f} EVAL_SHARDS=8 EVAL_ARGS="--decider-dir <
 
 A failed invocation was rerun with the identical command. The scripted baselines R1 to R4, X1 and X2 are planned
 with `ops/spark/evaluate.py` and run through step 690 (`docs/amendment-followup-draft.md`, item 2); their exact
-command lines are in each run's provenance on the Spark and are not reproduced here. The DAgger rounds are driven
+job lists and parameters are in the Spark package (`baselines/eval/`: `*-jobs.jsonl`, `loop-*/jobs.tsv`, `params/`). The DAgger rounds are driven
 by `ops/spark/dagger_round.sh ROUND STAGE...` (`docs/notes/dagger-round.md`).
 
 **Data availability.** The full records are not public: some files name cloud resources, and the tokenizer cache comes
@@ -657,7 +657,7 @@ separate datasets, collected on different platforms.
   2 x 2 deciders; one 2.24 GB tar with its SHA-256):
   <https://drive.google.com/drive/folders/1fzzbTHBQEa36ICS0pYx9J5sqbWPPMIOI>. Other checkpoints on request.
 - **L4 Phase 1 data** (parts 1 and 2: labels, records and images, about 12 GB, with SHA256SUMS): in Miguel's folder.
-  Link: **TBD** (section 8). Snapshots and containers (parts 3 and 4) on request.
+  Available from Miguel on request (section 8). Snapshots and containers (parts 3 and 4) on request.
 - **Model weights:** from the Hugging Face Hub at the pinned versions.
 - **`base-runs.csv`:** the Spark package includes a copy of `References/l4-phase0/runs/base-runs.csv`, which comes from the
   L4 dataset and defines R1's scenes. SHA-256
@@ -684,14 +684,13 @@ The small per-episode result files for Phase 0 on both machines are in `Referenc
 - The 15-point gap rule was relaxed after the measurement (D2).
 - Spark results are statistical: about 3% of X-VLA episodes change outcome on a rerun (V45).
 
-## 8. Still TBD
+## 8. Not finalized at submission
 
-| Item | What is needed |
+| Item | State |
 | --- | --- |
-| Final cloud spend and VM hours | Miguel's ledger |
-| Exact command lines of the baseline runs R1 to R4, X1, X2 (section 6) | Copy from the run provenance on the Spark, if wanted |
-| Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Rerun `clock_charges.py` on the base event logs; the round 1 mix is reported instead |
-| Link to the L4 data folder | Miguel's course-restricted Drive link |
+| Final cloud spend and VM hours | In Miguel's ledger; not added here yet |
+| Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Not computed; the round 1 mix is reported instead |
+| Link to the L4 data folder | Available from Miguel on request |
 
 ## Documents
 
