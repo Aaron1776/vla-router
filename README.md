@@ -56,22 +56,23 @@ us), **A** (assumption), **U** (unknown) or **D** (team decision). "spec §n" is
 
 ## Changes from the concept document (Oct 13)
 
-Planned is what [docs/CONCEPT.md](docs/CONCEPT.md) proposed; Done is what this README reports. Why gives only a
-reason that is written down, with its source; "not recorded" means we found none.
+Planned is what [docs/CONCEPT.md](docs/CONCEPT.md) proposed; Done is what this README reports. Why cites a record
+made at the time where there is one. Reasons marked (team, written Dec 3) are our own account, written for this
+table; "not recorded" means we have neither.
 
 | Planned | Done | Why |
 | --- | --- | --- |
-| Small model: SmolVLA, 450M parameters | X-VLA, 0.9B, with the LIBERO-Long LoRA adapter (D1) | not recorded |
-| Benchmarks: LIBERO-10 and LIBERO-Plus as headline; Spatial, Object and Goal as control | LIBERO-Long (LIBERO-10) only | not recorded |
-| Harness: a routing model server for AllenAI's vla-evaluation-harness | Our own harness v1.0 (section 1) | not recorded |
-| Deciders: a 2 x 2 of router or cascade, each as a hand-written rule or a learned classifier | A 2 x 2 of memory by X-VLA information, all learned; scripted rules only as baselines; spread sampling offline only | Spread sampling: the pilot's stop rule fired under its profile, 0 of 59 failed-parent points positive (amendment 63, D7). The new axes: memory and X-VLA information each added about as much to predicting failure in the design study (D10, `docs/notes/cascader-signal-study.md`). No hand-written deciders: not recorded |
-| Labels: 2,000 gold labels, plus a proxy label (the distance between the two chunks) validated on them | 1,390 branch-rollout labels (X-VLA continues against one π0.5 call, 3 seeds each), no proxy | not recorded |
+| Small model: SmolVLA, 450M parameters | X-VLA, 0.9B, with the LIBERO-Long LoRA adapter (D1) | We needed a small model within about 20 points of π0.5, so that a decider has a reason to choose the small model (team, written Dec 3). In our own runs SmolVLA's released checkpoints scored about 50% on LIBERO-10, against the 71% published (concept §2); those runs are not in the repository (team, written Dec 3). |
+| Benchmarks: LIBERO-10 and LIBERO-Plus as headline; Spatial, Object and Goal as control | LIBERO-Long (LIBERO-10) only | LIBERO-Plus became a stretch goal, to run only if a decider improved on LIBERO-Long with time to spare; none did (team, written Dec 3). Spatial, Object and Goal were to be added only if LIBERO-10 alone was not enough (concept §2); the learning curve suggests more training data would not have helped (`docs/notes/2x2-learning-curve.md`). |
+| Harness: a routing model server for AllenAI's vla-evaluation-harness | Our own harness v1.0 (section 1) | Collecting labels and testing both needed the two models acting in the same simulated episode, which AllenAI's harness did not have (team, written Dec 3). |
+| Deciders: a 2 x 2 of router or cascade, each as a hand-written rule or a learned classifier | A 2 x 2 of memory by X-VLA information, all learned; scripted rules only as baselines; spread sampling offline only | Spread sampling: the pilot's stop rule fired under its profile, 0 of 59 failed-parent points positive (amendment 63, D7). The new axes: memory and X-VLA information each added about as much to predicting failure in the design study (D10, `docs/notes/cascader-signal-study.md`). No hand-written deciders: a choice of experiment design, with no further reason (team, written Dec 3). |
+| Labels: 2,000 gold labels, plus a proxy label (the distance between the two chunks) validated on them | 1,390 branch-rollout labels (X-VLA continues against one π0.5 call, 3 seeds each), no proxy | Fewer labels than planned because the compute budget was tight (team, written Dec 3). More would not have helped: the deciders stay at chance from 272 to 1,037 training points (`docs/notes/2x2-learning-curve.md`). The new label design and dropping the proxy: not recorded |
 | Split: train on 9 tasks, test on the tenth | Train on 8, validate on the next, test on the held-out one | Early stopping and λ are chosen on the validation task (spec §7, §8) |
-| Network: a sweep of delay, jitter and loss | One fixed setting: 60 ms median round trip, 5% failures | not recorded |
+| Network: a sweep of delay, jitter and loss | One fixed setting: 60 ms median round trip, 5% failures | After the instructor's cost-first feedback the sweep became Step 2 (`docs/pitch/claude-design-prompt.md`), and there was no time to reach it (team, written Dec 3). |
 | Measure: success within a per-decision deadline, against mean and 95th-percentile latency | Success within a per-task time limit on a simulated clock, with π0.5 use as the cost to minimise | The instructor's feedback on the concept: with deadlines the router becomes a jitter predictor, so cost comes first and success is the constraint (`docs/pitch/claude-design-prompt.md`, "Step 1, cost first") |
 | Baselines: always-local, always-remote, random at the same rate, an oracle | X-VLA alone, π0.5 alone, random at matched rates, early-first, and the privileged rule R1 in place of an oracle | Scripted runs replaced the spec's baselines, which were matched to post-DAgger deciders, when DAgger left the registered plan (section 4). R1 in place of an oracle: not recorded |
-| Compute: about 85 GPU-hours on the DGX Spark, a MacBook as the robot-side node, the course cluster for overflow | The cloud L4 (57.81 h, $44.24; section 3), the Spark (66.74 h logged) and Colab for the reference run; a Mac for development and unit tests (spec §18), not as a robot-side node; the course cluster not used | Evaluation on the Spark because Oscar had no cloud credits left (D3). The L4, Colab and not using the cluster: not recorded |
-| Not in the concept | The DAgger round (spec §9), run as exploratory (section 5.5) | Kept in scope on Nov 24 (D6); dropped from the registered plan on Nov 27 (`docs/amendment-followup-draft.md`, item 1). Why it was dropped, and why it was then run: not recorded |
+| Compute: about 85 GPU-hours on the DGX Spark, a MacBook as the robot-side node, the course cluster for overflow | The cloud L4 (57.81 h, $44.24; section 3), the Spark (66.74 h logged) and Colab for the reference run; a Mac for development and unit tests (spec §18), not as a robot-side node; the course cluster not used | Evaluation on the Spark because Oscar had no cloud credits left (D3). Colab was the easiest way to run candidate models on the same benchmark when choosing the two models (team, written Dec 3). The L4 because Miguel had an unused $50 cloud credit, and queueing on the shared course cluster would have slowed the many smoke tests (team, written Dec 3). |
+| Not in the concept | The DAgger round (spec §9), run as exploratory (section 5.5) | Dropped from the registered plan on Nov 27 for the time left and the offline result at chance (`docs/amendment-followup-draft.md`, item 1). Why it was then run: not recorded. |
 
 What stayed the same: π0.5 as the large model, a decision every 10 actions, the success bar, and testing on tasks
 the decider never trained on. The stop numbers and how each came out are in section 4.
@@ -180,10 +181,10 @@ tier need 5 jobs per point and B needs 6 (spec §7; `src/vlar_ops/branchplan.py`
   Phase 0 and pilot VM (2026-11-23 03:51Z to 2026-11-25 02:03Z) was never preempted: all 9 of its stops were its own
   shutdowns (same events).
 - **VM cost of the labels**, as the spend ledger estimates it: guard time plus 180 s per boot, at the hourly price
-  the ledger held (`vla-router/ops/ledger.json` in the L4 data). An estimate, not billed cost. Phase 1: $26.00
+  the ledger held (`vla-router/ops/ledger.json` in the L4 data). An estimate, not billed cost. Phase 1: $26.00 (parts rounded)
   (tranche A $5.28, the screen $4.88 and its top-up $1.90, tranche B's re-runs and branches $13.10, the final tier
   $0.85). The pilot: $2.37, priced at the $0.46 to $0.472 per hour the ledger assumed then; at the real $0.6865 per
-  hour (S24), its 5.02 h (section 3) come to about $3.44.
+  hour (S24), its 5.02 h (section 3) come to about $3.45.
 
 **Labels.** At a sampled decision point the exact simulator state is restored and two scripted continuations are
 run, each with 3 seeds: **b1**, X-VLA continues; **b2**, one π0.5 call and then X-VLA to the end. A branch's label
