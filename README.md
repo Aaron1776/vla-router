@@ -3,7 +3,7 @@
 CSCI 5942 (AI Engineering, CU Boulder), semester project. Team: Oscar Rodriguez and Miguel Ramirez-Aleman.
 Final submission for the poster session on December 3, 2026.
 
-> **Status, 2026-12-01.** Results are in. Every result is labelled **registered** (its analysis was fixed before
+> **Status, 2026-12-03.** Results are in. Every result is labelled **registered** (its analysis was fixed before
 > the run it governs) or **exploratory** (decided after results were seen, uncorrected). The few items still
 > missing are listed in section 8.
 
@@ -53,6 +53,29 @@ is labelled **V** (verified by a run of ours, with the evidence), **S** (stated 
 us), **A** (assumption), **U** (unknown) or **D** (team decision). "spec §n" is `docs/SPEC.md` (from branch
 `harness-v1`); "amendment n" is an entry in its §17 log. A path cited as "on `<branch>`" comes from that branch
 (section 6).
+
+## Changes from the concept document (Oct 13)
+
+Planned is what [docs/CONCEPT.md](docs/CONCEPT.md) proposed; Done is what this README reports. Why cites a record
+made at the time where there is one. Reasons marked (team, written Dec 3) are our own account, written for this
+table; "not recorded" means we have neither.
+
+| Planned | Done | Why |
+| --- | --- | --- |
+| Small model: SmolVLA, 450M parameters | X-VLA, 0.9B, with the LIBERO-Long LoRA adapter (D1) | We needed a small model within about 20 points of π0.5, so that a decider has a reason to choose the small model (team, written Dec 3). In our own runs SmolVLA's released checkpoints scored about 50% on LIBERO-10, against the 71% published (concept §2); those runs are not in the repository (team, written Dec 3). |
+| Benchmarks: LIBERO-10 and LIBERO-Plus as headline; Spatial, Object and Goal as control | LIBERO-Long (LIBERO-10) only | LIBERO-Plus became a stretch goal, to run only if a decider improved on LIBERO-Long with time to spare; none did (team, written Dec 3). Spatial, Object and Goal were to be added only if LIBERO-10 alone was not enough (concept §2); the learning curve suggests more training data would not have helped the registered MLPs (exploratory; `docs/notes/2x2-learning-curve.md`). |
+| Harness: a routing model server for AllenAI's vla-evaluation-harness | Our own harness v1.0 (section 1) | Collecting labels and testing both needed the two models acting in the same simulated episode, which AllenAI's harness did not have (team, written Dec 3). |
+| Deciders: a 2 x 2 of router or cascade, each as a hand-written rule or a learned classifier | A 2 x 2 of memory by X-VLA information, all learned; scripted rules only as baselines; spread sampling offline only | Spread sampling: the pilot's stop rule fired under `cascader_full`'s profile, 0 positive of the 25 scorable of 59 failed-parent points (S21; amendment 63, D7), and sampled spread added nothing measurable to predicting failure at 0.85 s to 1.55 s per point (V47; costs in section 3). The new axes: memory and X-VLA information each added about as much to predicting failure in the design study (D10, `docs/notes/cascader-signal-study.md`). No hand-written deciders: a choice of experiment design, with no further reason (team, written Dec 3). |
+| Labels: 2,000 gold labels, plus a proxy label (the distance between the two chunks) validated on them | 1,390 branch-rollout labels (X-VLA continues against one π0.5 call, 3 seeds each), no proxy | Fewer labels than planned because the compute budget was tight (team, written Dec 3). More would not have helped the registered MLPs, which stay at chance from 272 to 1,037 training points; a small linear model improved slightly (exploratory; `docs/notes/2x2-learning-curve.md`). The new label design and dropping the proxy: not recorded |
+| Split: train on 9 tasks, test on the tenth | Train on 8, validate on the next, test on the held-out one | Early stopping and λ are chosen on the validation task (spec §7, §8) |
+| Network: a sweep of delay, jitter and loss | One fixed setting: 60 ms median round trip, 5% failures | After the instructor's cost-first feedback the sweep became Step 2 (`docs/pitch/claude-design-prompt.md`), and there was no time to reach it (team, written Dec 3). |
+| Measure: success within a per-decision deadline, against mean and 95th-percentile latency | Success within a per-task time limit on a simulated clock, with π0.5 use as the cost to minimise | The instructor's feedback on the concept: with deadlines the router becomes a jitter predictor, so cost comes first and success is the constraint (`docs/pitch/claude-design-prompt.md`, "Step 1, cost first") |
+| Baselines: always-local, always-remote, random at the same rate, an oracle | X-VLA alone, π0.5 alone, random at matched rates, early-first, and the privileged rule R1 in place of an oracle | Scripted runs replaced the spec's baselines, which were matched to post-DAgger deciders, when DAgger left the registered plan (section 4). An oracle would have to know, live, whether X-VLA is about to fail, which no live run can know (team, written Dec 3). R1 is a runnable positive control instead: it uses privileged knowledge of the scenes where X-VLA failed before, to show what well-placed calls are worth (`docs/notes/2x2-learning-plan.md`). |
+| Compute: about 85 GPU-hours on the DGX Spark, a MacBook as the robot-side node, the course cluster for overflow | The cloud L4 (57.81 h, $44.24; section 3), the Spark (66.74 h logged) and Colab for the reference run; a Mac for development and unit tests (spec §18), not as a robot-side node; the course cluster not used | Evaluation on the Spark because Oscar had no cloud credits left (D3). Colab was the easiest way to run candidate models on the same benchmark when choosing the two models (team, written Dec 3). The L4 because Miguel had an unused $50 cloud credit, and queueing on the shared course cluster would have slowed the many smoke tests (team, written Dec 3). |
+| Not in the concept | The DAgger round (spec §9), run as exploratory (section 5.5) | Dropped from the registered plan on Nov 27 for the time left and the offline result at chance (`docs/amendment-followup-draft.md`, item 1). The learning curve predicted it would not help (same item); with the Spark idle before the cutoff, it was run as an exploratory check of that prediction, outside the registered plan (team, written Dec 3). |
+
+What stayed the same: π0.5 as the large model, a decision every 10 actions, the success bar, and testing on tasks
+the decider never trained on. The stop numbers and how each came out are in section 4.
 
 ## 1. What we built
 
@@ -139,9 +162,29 @@ We train no VLA. All data comes from the LIBERO simulator and the two released c
 | π0.5 parity | 100 episodes | L4 and Spark | done (S22, V49) |
 | Label pilot: branches b1 to b4 at 109 labelled points | 1,221 branch runs | L4 | done; kept out of training (S21, amendment 65 (4)) |
 | Phase 1 labels, tranche A | 640 base decision points (64 per task) | L4 | done; 138 positive points, from 63 episodes (amendment 65, S25) |
+| Phase 1 labels, tranche B | 640 decision points (64 per task) in 320 exploration episodes, chosen from 2,838 screened with recording off and re-run with full recording (amendment 56) | L4 | done (amendment 65 (5); counts: `docs/HANDOFF.md` on `harness-v1`, "Pre-deletion checks") |
+| Phase 1 labels, final tier | 110 base decision points (11 per task): the next points of tranche A's stratified draw, so A and the final tier are one draw | L4 | done (amendments 65 (5), 76 (2); inclusion probabilities in `handoff/final-tier-inclusion.json` in the L4 data) |
 | Phase 1 labels, all tranches (base and exploration parents) | 1,390 labelled points from about 600 episodes; 1,296 used by the registered analysis | L4 | done (`docs/notes/2x2-learning-plan.md`, `docs/notes/dagger-alternatives-review.md` §2) |
 | DAgger points (exploratory) | 640 labelled points: 320 from `cascader_hist` episodes, 320 from `router_hist` episodes | Spark | done (`docs/notes/dagger-round.md`) |
 | Live evaluation and baseline episodes | 500 per method, all on the same scenes and seeds | Spark | done (section 5) |
+
+**Phase 1 on the L4.** The three tranches ran 7,590 branch rollouts as jobs: 3,200 for tranche A, 3,840 for
+tranche B and 550 for the final tier. At a base point the base rollout itself is b1's first seed, so A and the final
+tier need 5 jobs per point and B needs 6 (spec §7; `src/vlar_ops/branchplan.py` on `harness-v1`). Before B, the
+2,838 screened episodes and the 320 re-runs were jobs too (all counts: `docs/HANDOFF.md` on `harness-v1`,
+"Pre-deletion checks").
+
+- **Preemptions:** 11 on the Phase 1 VM, between its creation on 2026-11-25 06:27Z and its deletion on 2026-11-27
+  11:33Z (Cloud Logging system events, read 2026-12-03). The restart watcher's log (`outputs/l4-retry/retry.log`,
+  not in the repository) records 9 of them. The other two came at the first boot (2026-11-25 06:41Z), when the
+  watcher did not yet classify stops, and during a start (2026-11-26 07:48Z), which it logged as a plain stop. The
+  Phase 0 and pilot VM (2026-11-23 03:51Z to 2026-11-25 02:03Z) was never preempted: all 9 of its stops were its own
+  shutdowns (same events).
+- **VM cost of the labels**, as the spend ledger estimates it: guard time plus 180 s per boot, at the hourly price
+  the ledger held (`vla-router/ops/ledger.json` in the L4 data). An estimate, not billed cost. Phase 1: $26.00 (parts rounded)
+  (tranche A $5.28, the screen $4.88 and its top-up $1.90, tranche B's re-runs and branches $13.10, the final tier
+  $0.85). The pilot: $2.37, priced at the $0.46 to $0.472 per hour the ledger assumed then; at the real $0.6865 per
+  hour (S24), its 5.02 h (section 3) come to about $3.45.
 
 **Labels.** At a sampled decision point the exact simulator state is restored and two scripted continuations are
 run, each with 3 seeds: **b1**, X-VLA continues; **b2**, one π0.5 call and then X-VLA to the end. A branch's label
@@ -173,7 +216,7 @@ the L4 base rollout failed, X-VLA failed again in 60% on the Spark's evaluation 
 
 | Machine | Used for | Measured |
 | --- | --- | --- |
-| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final, recorded 2026-12-03 after submission (section 8): **57.81 L4 VM hours**, Phase 0 15.49 h, pilot 5.02 h, Phase 1 37.24 h and the export boot before deletion 0.06 h (Cloud Logging audit events; the spend ledger's guard time is 57.47 h). **Spend: $44.24 of the $50 credit**, all project charges for usage dates 2026-11-22 to 2026-11-30, $0.00 billed after the credit (Cloud Billing console, read 2026-12-03). It includes 7.45 h of e2-standard-8 VMs that built the container images |
+| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00, lowered to $44.75 for the final tier of labels (amendment 76 (3)); real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final, recorded 2026-12-03: **57.81 L4 VM hours**, Phase 0 15.49 h, pilot 5.02 h, Phase 1 37.24 h and the export boot before deletion 0.06 h (Cloud Logging audit events: instance insert, start, preemption, guest shutdown, delete; cross-checked against the spend ledger's 57.47 h of guard time and the restart watcher's log). **Spend: $44.24 of the $50 credit**, all project charges for usage dates 2026-11-22 to 2026-11-30, $0.00 billed after the credit (Cloud Billing console, read 2026-12-03). It includes 7.45 h of e2-standard-8 VMs that built the container images. The VMs and the bucket are deleted; the L4 data is kept in the handoff package (section 6) |
 | NVIDIA DGX Spark (GB10, aarch64, 121 GiB) | Reproduction, training, evaluation, DAgger | Rows below |
 | Colab GPU | Reference run | V36 to V38; the GPU model is uncertain (U18) |
 
@@ -224,15 +267,18 @@ computed by `clock_charges.py` in the sealed folder on the Spark):
 | X-VLA call, 30 actions | 0.702 |
 | One π0.5 request, mean | 0.890 = inference 0.716 + network 0.174 |
 | of which network | upload 0.009, round trip 0.074, download 0.001, timeouts and backoff 0.091 |
-| Decider overhead per offered point, chunk start or mid chunk: `router`, `cascader_nospread` | 0 or 0.141; mean 0.069 |
-| the same for `cascader_chunkspread` (not run live) | 0.847 or 0.141; mean 0.499 |
-| the same for `cascader_full` (not run live) | 0.847 or 1.549; mean 1.193 |
+| Decider overhead per offered point, chunk start or mid chunk: `router`, `cascader_nospread` | 0 or 0.141; mean 0.069 at round 1's mix, 0.092 at the base rollouts' mix |
+| the same for `cascader_chunkspread` (not run live) | 0.847 or 0.141; mean 0.499 at round 1's mix, 0.384 at the base rollouts' mix |
+| the same for `cascader_full` (not run live) | 0.847 or 1.549; mean 1.193 at round 1's mix, 1.307 at the base rollouts' mix |
 
 - The π0.5 request has a median of about 0.79 s and a maximum of 3.4 s (an abandoned request). Of 15,543 requests
   in round 1, 1,176 attempts failed and 8 escalations were abandoned. Half of the mean network cost is waiting on
   failed attempts.
-- The means per offered point use round 1's mix of chunk and mid points, not the base rollouts' mix that the
-  amendment named.
+- Amendment 63 (3c) names the base rollouts' mix of chunk and mid points. The 500 L4 base rollouts have 15,764
+  decision points: 5,441 at a chunk's start (34.5%) and 10,323 inside a chunk (`records/points/base` in the L4
+  data). Weighting each profile's charges (`src/vlar_harness/configs/harness-v1.yaml`, `profiles`, on `harness-v1`)
+  by that mix gives the second mean in each row; 0.847 s is the 5-sample call less the `/act` it replaces
+  (1.549 - 0.702, the frozen calibration). The first mean is round 1's mix, from its event logs.
 - Our arithmetic from these: 10 steps cost about 0.83 s when X-VLA drives an uninterrupted chunk under the router
   profile ((1.5 + 0.702 + 2 x 0.141) / 3), and about 1.39 s when π0.5 drives them (0.5 + 0.890). So each
   escalation adds roughly 0.56 s against per-task limits of 30 s to 62 s, and more when it forces X-VLA to
@@ -325,6 +371,11 @@ All four variants were evaluated live (amendment 78; section 5.2).
   were bit-identical and 11 diverged; of those 11, 4 changed outcome (3.3% of pairs), all in task 8 (V45). Turning MSAA off changes outcomes, so we kept
   it and treat Spark results statistically (D5). The Spark golden set of 5 decision points, chosen outside tasks 3
   and 8, replays exactly in 10 of 10 fresh processes (V52).
+- **The L4 replays whole episodes exactly.** Each of tranche B's 320 re-runs repeated its screened episode: 320
+  compared, 0 failed (`vla-router/phase1b/reports/compare.json` in the L4 data). The check requires the runs table,
+  every step and the event log to be identical bit for bit, apart from the re-run's own job id and the recording-mode
+  fields. Caveat (amendment 74): the first comparison stopped the step on the job id, which differs by design; the
+  check was changed to skip that one column, and the 8 re-runs finished by then were compared again and passed.
 - **π0.5 on the Spark depends on batch position.** At 2 to 6 rows the GPU's bfloat16 matrix kernel rounds
   alternate row groups differently, so a request's output depends on its row. Executed actions differ by at most
   0.0029 (V50). No setting removes it, so on the Spark π0.5 serves one request at a time through a gate, and every
@@ -688,8 +739,6 @@ The small per-episode result files for Phase 0 on both machines are in `Referenc
 
 | Item | State |
 | --- | --- |
-| Final cloud spend and VM hours | Finalized 2026-12-03, after submission (section 3): $44.24 of usage, all paid by the $50 credit ($0.00 billed), read from the Cloud Billing console on 2026-12-03 for usage dates 2026-11-22 to 2026-11-30; 57.81 L4 VM hours, from Cloud Logging's audit events (instance insert, start, preemption, guest shutdown, delete), cross-checked against the spend ledger (57.47 h of guard time) and the restart watcher's log. The cloud resources are deleted; the data is kept in the handoff package |
-| Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Not computed; the round 1 mix is reported instead |
 | Link to the L4 data folder | Available from Miguel on request |
 
 ## Documents
