@@ -173,7 +173,7 @@ the L4 base rollout failed, X-VLA failed again in 60% on the Spark's evaluation 
 
 | Machine | Used for | Measured |
 | --- | --- | --- |
-| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final spend and VM hours were not finalized at submission (section 8) |
+| Google Cloud g2-standard-16 Spot VM, one NVIDIA L4 | Phase 0 and Phase 1 | $50 credit, spend guard hard limit $45.00; real price $0.6865 per hour (S24). $7.53 spent at the freeze (`docs/STATUS.md` on `harness-v1`). Final, recorded 2026-12-03 after submission (section 8): **57.81 L4 VM hours**, Phase 0 15.49 h, pilot 5.02 h, Phase 1 37.24 h and the export boot before deletion 0.06 h (Cloud Logging audit events; the spend ledger's guard time is 57.47 h). **Spend: $44.24 of the $50 credit**, all project charges for usage dates 2026-11-22 to 2026-11-30, $0.00 billed after the credit (Cloud Billing console, read 2026-12-03). It includes 7.45 h of e2-standard-8 VMs that built the container images |
 | NVIDIA DGX Spark (GB10, aarch64, 121 GiB) | Reproduction, training, evaluation, DAgger | Rows below |
 | Colab GPU | Reference run | V36 to V38; the GPU model is uncertain (U18) |
 
@@ -688,7 +688,7 @@ The small per-episode result files for Phase 0 on both machines are in `Referenc
 
 | Item | State |
 | --- | --- |
-| Final cloud spend and VM hours | In Miguel's ledger; not added here yet |
+| Final cloud spend and VM hours | Finalized 2026-12-03, after submission (section 3): $44.24 of usage, all paid by the $50 credit ($0.00 billed), read from the Cloud Billing console on 2026-12-03 for usage dates 2026-11-22 to 2026-11-30; 57.81 L4 VM hours, from Cloud Logging's audit events (instance insert, start, preemption, guest shutdown, delete), cross-checked against the spend ledger (57.47 h of guard time) and the restart watcher's log. The cloud resources are deleted; the data is kept in the handoff package |
 | Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Not computed; the round 1 mix is reported instead |
 | Link to the L4 data folder | Available from Miguel on request |
 
