@@ -266,15 +266,18 @@ computed by `clock_charges.py` in the sealed folder on the Spark):
 | X-VLA call, 30 actions | 0.702 |
 | One π0.5 request, mean | 0.890 = inference 0.716 + network 0.174 |
 | of which network | upload 0.009, round trip 0.074, download 0.001, timeouts and backoff 0.091 |
-| Decider overhead per offered point, chunk start or mid chunk: `router`, `cascader_nospread` | 0 or 0.141; mean 0.069 |
-| the same for `cascader_chunkspread` (not run live) | 0.847 or 0.141; mean 0.499 |
-| the same for `cascader_full` (not run live) | 0.847 or 1.549; mean 1.193 |
+| Decider overhead per offered point, chunk start or mid chunk: `router`, `cascader_nospread` | 0 or 0.141; mean 0.069 at round 1's mix, 0.092 at the base rollouts' mix |
+| the same for `cascader_chunkspread` (not run live) | 0.847 or 0.141; mean 0.499 at round 1's mix, 0.384 at the base rollouts' mix |
+| the same for `cascader_full` (not run live) | 0.847 or 1.549; mean 1.193 at round 1's mix, 1.307 at the base rollouts' mix |
 
 - The π0.5 request has a median of about 0.79 s and a maximum of 3.4 s (an abandoned request). Of 15,543 requests
   in round 1, 1,176 attempts failed and 8 escalations were abandoned. Half of the mean network cost is waiting on
   failed attempts.
-- The means per offered point use round 1's mix of chunk and mid points, not the base rollouts' mix that the
-  amendment named.
+- Amendment 63 (3c) names the base rollouts' mix of chunk and mid points. The 500 L4 base rollouts have 15,764
+  decision points: 5,441 at a chunk's start (34.5%) and 10,323 inside a chunk (`records/points/base` in the L4
+  data). Weighting each profile's charges (`src/vlar_harness/configs/harness-v1.yaml`, `profiles`, on `harness-v1`)
+  by that mix gives the second mean in each row; 0.847 s is the 5-sample call less the `/act` it replaces
+  (1.549 - 0.702, the frozen calibration). The first mean is round 1's mix, from its event logs.
 - Our arithmetic from these: 10 steps cost about 0.83 s when X-VLA drives an uninterrupted chunk under the router
   profile ((1.5 + 0.702 + 2 x 0.141) / 3), and about 1.39 s when π0.5 drives them (0.5 + 0.890). So each
   escalation adds roughly 0.56 s against per-task limits of 30 s to 62 s, and more when it forces X-VLA to
@@ -735,7 +738,6 @@ The small per-episode result files for Phase 0 on both machines are in `Referenc
 
 | Item | State |
 | --- | --- |
-| Per-profile decision charge weighted by the base rollouts' mix of points, as amendment 63 (3c) words it | Not computed; the round 1 mix is reported instead |
 | Link to the L4 data folder | Available from Miguel on request |
 
 ## Documents
