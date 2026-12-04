@@ -19,7 +19,7 @@ does not list (7 written for the package, 514 bucket files outside the dataset).
 
 ## OSCAR'S HANDOFF PACKAGE BUILT (2026-11-27 ~11:40Z, local only, nothing sent); Phase 1 closed
 
-**Where:** `/Users/miggy/vla-router-handoff-2026-11-27/` (outside the repo): `README.md`, `MANIFEST.md`,
+**Where:** `~/vla-router-handoff-2026-11-27/` (outside the repo): `README.md`, `MANIFEST.md`,
 `SHA256SUMS`, `vla-router-handoff-2026-11-27.index.json` (every file's part, size, SHA-256) and four stored zips in
 priority order (amendment 77), built by `packaging.build_groups` from copy-on-write clones of the verified download
 plus 7 package files:
@@ -42,8 +42,8 @@ local work only). Staging clones removed; 227 GB free.
 kept). Nothing is running. **Left for the user:** sending the package to Oscar; the bucket (kept a few days as a
 backup; soft delete off, then delete, on the user's OK: `gcloud storage buckets update --clear-soft-delete`, then
 delete); the CLI sign-in needs `gcloud auth login` again (it failed non-interactively from 11:22Z; ADC worked).
-Also kept: `/Users/miggy/vla-router-download-2026-11-26/` (the verified mirror) and
-`/Users/miggy/vla-router-download-2026-11-26-stale/` (one stale queue copy).
+Also kept: `~/vla-router-download-2026-11-26/` (the verified mirror) and
+`~/vla-router-download-2026-11-26-stale/` (one stale queue copy).
 
 ## VM AND BOOT DISK DELETED (2026-11-27 11:33Z); only the bucket remains; next: Oscar's package (local)
 
@@ -130,7 +130,7 @@ every file against the bucket's size, CRC32C and MD5):** (a) the three early pre
 (`containers/<commit>` + `vla-router/`): **82,061 objects, 37,018,128,521 bytes, every size, CRC32C and MD5 equal (all
 had an MD5), none missing**, one extra local file: `vla-router/phase0/queue/750-phase1f.sh`, fetched at 09:04Z while
 queued; the VM then moved it to `phase0/done/` (byte-identical, SHA-256 equal to the repo's step script). Moved aside
-to `/Users/miggy/vla-router-download-2026-11-26-stale/` (not deleted); `vla-router/phase0` re-verified: 275 objects,
+to `~/vla-router-download-2026-11-26-stale/` (not deleted); `vla-router/phase0` re-verified: 275 objects,
 none extra. JSON: `outputs/l4-retry/verify-download-2026-11-27-{early,all,phase0}.json`. Local 36.81 GB; 262 GB free.
 **Money:** today's download 13.0 GB (~12.1 GiB, ~$1.45 egress, outside the ledger). The final tier left $0.36 of its
 line unspent, so credit left by count is **~$1.0** with the VM and disk deleted this morning and the bucket kept 3 days
@@ -170,7 +170,7 @@ the CLI sign-in works, else (or if a CLI copy fails) ADC through the storage cli
 locally or differing in size/CRC32C (re-runs fetch only new objects), never deletes; `--exclude` skips prefixes.
 Checked live without moving data (23:55Z): CLI `--dry-run` into an empty folder with `-x` from `cli_exclude_regex`
 listed the 305 explore image objects and none of base; ADC over `vla-router/images` (explore excluded) into the
-download folder listed 805, fetched 0. Same folder as today: `DL=/Users/miggy/vla-router-download-2026-11-26`
+download folder listed 805, fetched 0. Same folder as today: `DL=~/vla-router-download-2026-11-26`
 (272 GB free). Run (after `source ops/gcp/env.sh && export PROJECT_ID BUCKET`):
 `.venv-ops/bin/python ops/gcp/sync_download.py --dest $DL --prefix vla-router --exclude vla-router/images/base
 --exclude vla-router/snapshots/base` (background; log `outputs/l4-retry/download-<740|750>.log`).
@@ -244,7 +244,7 @@ reads the hard limit from `spend status`, so it sizes to the new limit by itself
 billing console for the free download allowance today; if it does not apply, soft delete is turned off just before the
 bucket is deleted (only after the download is verified), not a guard cut. (3) **Download now, approved:** bucket
 reads only, `containers/<commit>/`, `vla-router/snapshots/base/`, `vla-router/images/base/` (~24.0 GB) into
-`/Users/miggy/vla-router-download-2026-11-26/` (outside the repo, object paths kept), every file checked against the
+`~/vla-router-download-2026-11-26/` (outside the repo, object paths kept), every file checked against the
 bucket's checksums (`ops/gcp/verify_download.py`: size, CRC32C, MD5 where the object has one; missing and extra
 files). Free disk first: **316.4 GB** (>= 60). `gcloud storage rsync -r` per prefix, 19:28:06-19:57:35Z, 10-16 MiB/s,
 all exit 0 (log `outputs/l4-retry/download-2026-11-26.log`). **Verified 19:58Z: 16,275 objects (11 container files,
@@ -649,7 +649,7 @@ in 0, 1, 6; each with expected positives, distinct failed episodes per task and 
 decides after 740. (c) Oscar's Spark questions answered in Slack (#harness-data thread, 11-25 ~15:41 MST); the router
 design date and the real deadline are still owed to him; the Spark amendments wait until after Nov 28.
 
-**First commands for the next session (from /Users/miggy/vla-router):**
+**First commands for the next session (from ~/vla-router):**
 ```
 git fetch -q && git status -sb
 ps -p "$(cat outputs/l4-retry/restart.pid)" -o pid,etime,command
