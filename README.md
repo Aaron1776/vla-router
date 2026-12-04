@@ -139,9 +139,29 @@ We train no VLA. All data comes from the LIBERO simulator and the two released c
 | π0.5 parity | 100 episodes | L4 and Spark | done (S22, V49) |
 | Label pilot: branches b1 to b4 at 109 labelled points | 1,221 branch runs | L4 | done; kept out of training (S21, amendment 65 (4)) |
 | Phase 1 labels, tranche A | 640 base decision points (64 per task) | L4 | done; 138 positive points, from 63 episodes (amendment 65, S25) |
+| Phase 1 labels, tranche B | 640 decision points (64 per task) in 320 exploration episodes, chosen from 2,838 screened with recording off and re-run with full recording (amendment 56) | L4 | done (amendment 65 (5); counts: `docs/HANDOFF.md` on `harness-v1`, "Pre-deletion checks") |
+| Phase 1 labels, final tier | 110 base decision points (11 per task): the next points of tranche A's stratified draw, so A and the final tier are one draw | L4 | done (amendments 65 (5), 76 (2); inclusion probabilities in `handoff/final-tier-inclusion.json` in the L4 data) |
 | Phase 1 labels, all tranches (base and exploration parents) | 1,390 labelled points from about 600 episodes; 1,296 used by the registered analysis | L4 | done (`docs/notes/2x2-learning-plan.md`, `docs/notes/dagger-alternatives-review.md` §2) |
 | DAgger points (exploratory) | 640 labelled points: 320 from `cascader_hist` episodes, 320 from `router_hist` episodes | Spark | done (`docs/notes/dagger-round.md`) |
 | Live evaluation and baseline episodes | 500 per method, all on the same scenes and seeds | Spark | done (section 5) |
+
+**Phase 1 on the L4.** The three tranches ran 7,590 branch rollouts as jobs: 3,200 for tranche A, 3,840 for
+tranche B and 550 for the final tier. At a base point the base rollout itself is b1's first seed, so A and the final
+tier need 5 jobs per point and B needs 6 (spec §7; `src/vlar_ops/branchplan.py` on `harness-v1`). Before B, the
+2,838 screened episodes and the 320 re-runs were jobs too (all counts: `docs/HANDOFF.md` on `harness-v1`,
+"Pre-deletion checks").
+
+- **Preemptions:** 11 on the Phase 1 VM, between its creation on 2026-11-25 06:27Z and its deletion on 2026-11-27
+  11:33Z (Cloud Logging system events, read 2026-12-03). The restart watcher's log (`outputs/l4-retry/retry.log`,
+  not in the repository) records 9 of them. The other two came at the first boot (2026-11-25 06:41Z), when the
+  watcher did not yet classify stops, and during a start (2026-11-26 07:48Z), which it logged as a plain stop. The
+  Phase 0 and pilot VM (2026-11-23 03:51Z to 2026-11-25 02:03Z) was never preempted: all 9 of its stops were its own
+  shutdowns (same events).
+- **VM cost of the labels**, as the spend ledger estimates it: guard time plus 180 s per boot, at the hourly price
+  the ledger held (`vla-router/ops/ledger.json` in the L4 data). An estimate, not billed cost. Phase 1: $26.00
+  (tranche A $5.28, the screen $4.88 and its top-up $1.90, tranche B's re-runs and branches $13.10, the final tier
+  $0.85). The pilot: $2.37, priced at the $0.46 to $0.472 per hour the ledger assumed then; at the real $0.6865 per
+  hour (S24), its 5.02 h (section 3) come to about $3.44.
 
 **Labels.** At a sampled decision point the exact simulator state is restored and two scripted continuations are
 run, each with 3 seeds: **b1**, X-VLA continues; **b2**, one π0.5 call and then X-VLA to the end. A branch's label
@@ -325,6 +345,11 @@ All four variants were evaluated live (amendment 78; section 5.2).
   were bit-identical and 11 diverged; of those 11, 4 changed outcome (3.3% of pairs), all in task 8 (V45). Turning MSAA off changes outcomes, so we kept
   it and treat Spark results statistically (D5). The Spark golden set of 5 decision points, chosen outside tasks 3
   and 8, replays exactly in 10 of 10 fresh processes (V52).
+- **The L4 replays whole episodes exactly.** Each of tranche B's 320 re-runs repeated its screened episode: 320
+  compared, 0 failed (`vla-router/phase1b/reports/compare.json` in the L4 data). The check requires the runs table,
+  every step and the event log to be identical bit for bit, apart from the re-run's own job id and the recording-mode
+  fields. Caveat (amendment 74): the first comparison stopped the step on the job id, which differs by design; the
+  check was changed to skip that one column, and the 8 re-runs finished by then were compared again and passed.
 - **π0.5 on the Spark depends on batch position.** At 2 to 6 rows the GPU's bfloat16 matrix kernel rounds
   alternate row groups differently, so a request's output depends on its row. Executed actions differ by at most
   0.0029 (V50). No setting removes it, so on the Spark π0.5 serves one request at a time through a gate, and every
